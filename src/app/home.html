@@ -1,0 +1,40 @@
+<section class="hero">
+  <div class="hero-copy" lang="en">
+    <h1>oOo Interact</h1>
+    <p class="lead">Real-time interaction Platform</p>
+    <p class="hero-tagline">Connect. Engage. Interact</p>
+  </div>
+  <figure class="hero-connection" lang="en">
+    <div class="connection-graphic" aria-hidden="true">
+      <span class="connection-orbit"></span>
+      <span class="connection-node connection-open"></span>
+      <span class="connection-node connection-on"></span>
+      <span class="connection-node connection-one"></span>
+    </div>
+    <figcaption>
+      <span class="connection-label label-open">Open</span>
+      <span class="connection-label label-on">On</span>
+      <span class="connection-label label-one">One</span>
+    </figcaption>
+  </figure>
+</section>
+
+<div class="landing-grid">
+  <section class="panel join-panel" aria-label="使用房間 Key 加入">
+    <form class="join-key-form" (ngSubmit)="join()">
+      <label for="room-key">房間 Key</label>
+      <textarea id="room-key" name="key" [(ngModel)]="key" (ngModelChange)="error.set('')" rows="3"
+        placeholder="貼上完整的房間 Key" autocomplete="off" spellcheck="false" required maxlength="2200"></textarea>
+      @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+      <div class="actions">
+        <button class="button primary" type="submit">加入房間 <span aria-hidden="true">→</span></button>
+        <span class="muted join-qr-hint">或掃描 QR Code</span>
+      </div>
+    </form>
+  </section>
+  <section class="panel teacher-card" aria-labelledby="activity-workspace-title">
+    <h2 id="activity-workspace-title">活動工作台</h2>
+    <p>建立及管理活動房間。</p>
+    <a class="button secondary" routerLink="/teacher">進入工作台 <span aria-hidden="true">↗</span></a>
+  </section>
+</div>

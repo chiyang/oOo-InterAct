@@ -1,0 +1,47 @@
+<section class="student-shell">
+  <a routerLink="/" class="text-link back-link">← 回到加入頁</a>
+  <div class="panel student-panel">
+    @if (invitation(); as room) {
+      <p class="eyebrow">{{ room.mode === 'visitor' ? '匿名房間' : 'Google 記名房間' }}</p>
+      <h1>{{ room.title }}</h1>
+    } @else {
+      <h1>加入房間</h1>
+    }
+    @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+    @if (loading()) {
+      <p class="muted" role="status">正在確認房間與登入狀態…</p>
+    } @else if (member(); as seat) {
+      <div class="student-status" aria-live="polite">
+        @if (state(); as roomState) {
+          <p class="status-pill" [class.live]="roomState.phase === 'active'"><span></span>{{ phaseLabel[roomState.phase] }}</p>
+          @if (roomState.phase === 'waiting') {
+            <h2>已加入，等待開始</h2>
+          } @else if (roomState.phase === 'active') {
+            <h2>房間已開始</h2>
+          } @else {
+            <h2>活動已結束</h2>
+          }
+        } @else {
+          <p class="muted">正在同步房間狀態…</p>
+        }
+        <p class="muted student-name">你的顯示名稱 <strong>{{ seat.label }}</strong></p>
+        @if (!connected() && state()?.phase !== 'ended') {
+          <p class="notice muted">連線中斷或重連中，會在恢復後同步最新狀態。</p>
+        }
+      </div>
+    } @else if (invitation()?.mode === 'visitor') {
+      <form class="visitor-join-form" (ngSubmit)="join()">
+        <label for="visitor-name">顯示名稱（選填）</label>
+        <input id="visitor-name" name="visitorName" [(ngModel)]="visitorName" [maxlength]="memberLabelMaxLength"
+          autocomplete="nickname" aria-describedby="visitor-name-help">
+        <button class="button primary" type="submit">匿名加入</button>
+        <p id="visitor-name-help" class="muted">管理者會看到你的名稱。留空時使用訪客代號。</p>
+      </form>
+    } @else if (invitation()?.mode === 'google') {
+      <p class="lead">請以 Google 帳號記名加入。管理者會看到你的名稱和電子郵件。</p>
+      <button class="button primary" type="button" (click)="join()">使用 Google 登入並加入</button>
+    } @else if (error()) {
+      <button class="button secondary" type="button" (click)="retry()">重新嘗試</button>
+    }
+  </div>
+</section>

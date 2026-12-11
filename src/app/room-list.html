@@ -1,0 +1,65 @@
+<section class="panel room-list-panel" aria-labelledby="rooms-title">
+  <h2 id="rooms-title">我的房間</h2>
+  @if (rooms().length) {
+    <div class="room-list-tools">
+      <input #roomSearch type="search" aria-label="搜尋房間名稱" placeholder="搜尋房間名稱" [value]="searchText()"
+        (input)="search(roomSearch.value)">
+      <div class="room-list-filters" role="group" aria-label="房間顯示範圍">
+        <button class="room-list-command" type="button" [attr.aria-pressed]="!showHidden()" (click)="filterHidden(false)">顯示中</button>
+        <button class="room-list-command" type="button" [attr.aria-pressed]="showHidden()" (click)="filterHidden(true)">已隱藏</button>
+      </div>
+      @if (courseOptions().length) {
+        <select #courseFilterSelect class="room-course-field" aria-label="篩選課程" [value]="courseFilter()"
+          (change)="filterCourse(courseFilterSelect.value)">
+          <option value="">所有課程</option>
+          @for (course of courseOptions(); track course.id) {
+            <option [value]="course.id">{{ course.name }}</option>
+          }
+          <option value="uncategorized">未指定課程</option>
+        </select>
+      }
+    </div>
+    @if (pageRooms().length) {
+      <ul class="room-list">
+        @for (room of pageRooms(); track room.id) {
+          @let summary = summaries()[room.id];
+          <li>
+            <button class="room-row" [class.current]="selectedId() === room.id" [attr.aria-current]="selectedId() === room.id ? 'true' : null"
+              [attr.title]="room.info.title" type="button" [disabled]="busy()" (click)="roomOpened.emit(room)">
+              <strong>{{ room.info.title }}</strong>
+              <span class="room-row-meta">
+                <span>{{ room.info.createdAt | date:'yyyy/MM/dd HH:mm' }}</span>
+                @if (room.info.courseId && courses()[room.info.courseId]; as course) {
+                  <span class="room-row-course" [title]="course.name">{{ course.name }}</span>
+                }
+                @if (summary?.archived) {
+                  <span class="room-row-status">已封存</span>
+                } @else if (summary?.phase; as phase) {
+                  <span class="room-row-status" [class.live]="phase === 'active'">{{ phaseLabel[phase] }}</span>
+                }
+              </span>
+            </button>
+            <button class="room-list-command" type="button" [disabled]="busy()" (click)="changeVisibility(room)"
+              [attr.aria-label]="(showHidden() ? '恢復顯示 ' : '隱藏 ') + room.info.title">
+              {{ showHidden() ? '恢復' : '隱藏' }}
+            </button>
+          </li>
+        }
+      </ul>
+      @if (pageCount() > 1) {
+        <nav class="room-list-pagination" aria-label="房間清單頁碼">
+          <button class="room-list-command" type="button" [disabled]="page() === 1" (click)="changePage(-1)">上一頁</button>
+          <span class="muted" aria-live="polite">第 {{ page() }} / {{ pageCount() }} 頁</span>
+          <button class="room-list-command" type="button" [disabled]="page() === pageCount()" (click)="changePage(1)">下一頁</button>
+        </nav>
+      }
+    } @else {
+      <p class="muted room-list-empty">
+        {{ searchText().trim() || courseFilter() ? '找不到符合條件的房間。' : showHidden() ? '目前沒有已隱藏的房間。' : '目前沒有顯示中的房間。' }}
+      </p>
+    }
+    <p class="muted room-list-message" role="status">{{ visibilityMessage() }}</p>
+  } @else {
+    <p class="muted room-list-empty">目前沒有房間。</p>
+  }
+</section>

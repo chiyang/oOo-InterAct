@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": {"analytics": false, "cache": {"enabled": false}},
+  "projects": {
+    "classpulse": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "baseHref": "./",
+            "outputPath": "dist/classpulse",
+            "tsConfig": "tsconfig.json",
+            "allowedCommonJsDependencies": ["qrcode"],
+            "assets": [
+              {"glob": "**/*", "input": "public"},
+              {"glob": "database.rules.json", "input": ".", "output": "."}
+            ],
+            "styles": ["src/styles.css"]
+          },
+          "configurations": {
+            "production": {
+              "outputHashing": "all",
+              "budgets": [{"type": "initial", "maximumWarning": "650kB", "maximumError": "900kB"}]
+            },
+            "development": {"optimization": false, "sourceMap": true},
+            "emulator": {
+              "optimization": false,
+              "sourceMap": true,
+              "fileReplacements": [{"replace": "src/app/environment.ts", "with": "src/app/environment.emulator.ts"}]
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {"prebundle": false},
+          "defaultConfiguration": "development",
+          "configurations": {
+            "development": {"buildTarget": "classpulse:build:development"},
+            "emulator": {"buildTarget": "classpulse:build:emulator"}
+          }
+        }
+      }
+    }
+  }
+}

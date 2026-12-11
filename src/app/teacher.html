@@ -1,0 +1,259 @@
+<header class="workspace-heading">
+  <h1>活動工作台</h1>
+  @if (settings()) {
+    <div class="actions">
+      <button class="button secondary" type="button" [disabled]="!!busy()" [attr.aria-expanded]="setupOpen()"
+        aria-controls="workspace-settings" (click)="setupOpen.set(!setupOpen())">設定</button>
+      @if (user()) {
+        <button class="button subtle" type="button" [disabled]="!!busy()" (click)="logout()">登出</button>
+      }
+    </div>
+  }
+</header>
+@if (error()) { <p class="notice error workspace-notice" role="alert">{{ error() }}</p> }
+@if (message()) { <p class="notice success workspace-notice" role="status">{{ message() }}</p> }
+@if (owner() && !connected()) { <p class="notice muted workspace-notice" role="status">等待連線。恢復後即可操作房間。</p> }
+
+@if (settings() && !owner()) {
+  <section class="panel access-panel actions" aria-labelledby="account-title">
+    <h2 id="account-title">管理帳號</h2>
+    @if (checkingOwner()) {
+      <p class="muted" role="status">正在確認登入狀態…</p>
+    } @else if (user()) {
+      <button class="button secondary" type="button" [disabled]="!!busy()" (click)="recheckOwner()">重新檢查權限</button>
+    } @else {
+      <button class="button primary" type="button" [disabled]="!!busy()" (click)="login()">
+        {{ busy() === 'login' ? '等待 Google 登入…' : '使用 Google 登入' }}
+      </button>
+    }
+  </section>
+}
+
+<div id="workspace-settings">
+  @if (user(); as account) {
+    @if (setupOpen() || (!owner() && !checkingOwner())) {
+      <details class="panel account-help" [open]="!owner() && !checkingOwner()">
+        <summary>設定並檢查管理權限</summary>
+        @if (settings(); as current) {
+          <p class="muted">資料庫 <code>{{ current.firebase.databaseURL }}</code></p>
+        }
+        <ol>
+          <li>
+            複製規則，貼到 <strong>Realtime Database → Rules</strong> 並按 <strong>Publish</strong>。
+            <div class="rule-copy-controls">
+              <button class="button secondary" type="button" (click)="copyRules()">複製整份規則</button>
+              <span role="status">@if (rulesCopyStatus() === 'copied') { 已複製，可直接貼到 Firebase。 }</span>
+            </div>
+            @if (rulesCopyStatus() === 'error') {
+              <p role="alert">請從下方選取規則並手動複製。</p>
+              <textarea aria-label="整份 oOo Interact 資料庫規則" [value]="rulesText" readonly rows="8" spellcheck="false"></textarea>
+            }
+          </li>
+          <li>到 <strong>Realtime Database → Data</strong>，先在根節點新增 <code>classPulse</code>。再在它底下新增字串欄位 <code>ownerUid</code>，填入下方的 UID。</li>
+          <li>回到工作台按 <strong>重新檢查權限</strong>，顯示「建立房間」即可開房。</li>
+        </ol>
+        <div class="uid-controls">
+          <input aria-label="目前登入的 UID" [value]="account.uid" readonly>
+          <button class="button secondary" type="button" [disabled]="!!busy()" (click)="copy(account.uid, 'UID')">複製 UID</button>
+        </div>
+      </details>
+    }
+  }
+
+  @if (setupOpen()) {
+    <section class="panel setup-panel" aria-labelledby="setup-title">
+      <h2 id="setup-title">設定指南</h2>
+      <p class="muted">Google Cloud 和 Firebase 每個專案只需設定一次。儲存後，這個瀏覽器會保留 Firebase 設定。換瀏覽器時，貼上同一份設定即可。</p>
+      <ol class="setup-steps">
+        <li>
+          <details open>
+            <summary>把 Google Cloud 專案加入 Firebase</summary>
+            <p>用管理專案的同一個 Google 帳號開啟 <a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">Firebase Console</a>。如果 Firebase 專案清單還是空的，點「建立專案」，在頁面底部選 <strong>Add Firebase to Google Cloud project</strong>。依 Project ID 選取原有的 Google Cloud 專案，按 <strong>Open project</strong> 並完成加入。</p>
+            <p class="setup-note">若要刪除誤建的專案，先對照 Project ID。刪除 Firebase 專案會一併關閉同一個 Google Cloud 專案及其中的 OAuth 用戶端。</p>
+          </details>
+        </li>
+        <li>
+          <details>
+            <summary>啟用登入、即時資料庫與 Drive</summary>
+            <ul>
+              <li>到 <strong>Authentication → Sign-in method</strong> 啟用 <strong>Google</strong> 與 <strong>Anonymous（匿名）</strong>。管理者及記名參與者用 Google 登入。</li>
+              <li>到 <strong>Authentication → Settings → Authorized domains</strong> 加入目前網站的網域 <code>{{ websiteDomain }}</code>。如果在 Google Cloud 設定自訂 OAuth 用戶端的 JavaScript 來源，本站的完整來源是 <code>{{ websiteOrigin }}</code>。</li>
+              <li>到 <strong>Realtime Database → Create Database</strong> 選 <strong>Locked mode（鎖定模式）</strong>，建立後複製 Data 頁籤上方的資料庫網址。</li>
+              <li>在同一個 <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud 專案</a>啟用 <strong>Google Drive API</strong> 和 <strong>Google Sheets API</strong>。若 Google 同意畫面使用測試模式，請把管理帳號加入測試使用者。</li>
+            </ul>
+          </details>
+        </li>
+        <li>
+          <details>
+            <summary>註冊 Web App 並複製 firebaseConfig</summary>
+            <ol>
+              <li>在 Firebase 專案總覽點 <code>&lt;/&gt;</code> 註冊 Web App，暱稱可填 <code>oOo Interact</code>。讓 <strong>Firebase 託管</strong>保持未勾選，網頁可用 GitHub Pages 發布。</li>
+              <li>從 Firebase 左上齒輪進入 <strong>Project settings → General → Your apps</strong>，選你的 Web App，從 <strong>SDK setup and configuration → Config</strong> 複製設定。可從 <code>const firebaseConfig = &#123;</code> 一直複製到 <code>&#125;;</code>，也可以貼包含大括號的整個物件。</li>
+              <li>確認有 <code>databaseURL</code>。若缺少這個欄位，把第 2 步複製的即時資料庫網址加進設定後，再貼到下方欄位。</li>
+            </ol>
+          </details>
+        </li>
+      </ol>
+      <form (ngSubmit)="applySettings()">
+        <label for="firebase-config">Firebase Web App 公開設定</label>
+        <textarea id="firebase-config" name="firebaseConfig" [(ngModel)]="firebaseText" rows="7"
+          placeholder="貼上 firebaseConfig，包含 databaseURL" spellcheck="false" required maxlength="12000"></textarea>
+        <button class="button primary" type="submit" [disabled]="!!busy()">儲存 Firebase 設定</button>
+      </form>
+    </section>
+  }
+</div>
+
+@if (owner()) {
+  <div class="workspace-grid" [class.with-room-detail]="!!selected()">
+    <section class="panel room-create" aria-labelledby="create-title">
+      <h2 id="create-title">建立房間</h2>
+      <form class="room-create-form" (ngSubmit)="openRoom()">
+        <div>
+          <label for="room-title">房間名稱</label>
+          <input id="room-title" name="roomTitle" [(ngModel)]="title" [disabled]="!!busy()" required maxlength="100" placeholder="例如：跨域交流分享會">
+        </div>
+        <div class="room-course-field">
+          <label for="room-course">課程</label>
+          <select id="room-course" name="course" [(ngModel)]="courseChoice" [disabled]="!!busy()">
+            <option value="">不指定課程</option>
+            @for (course of courseOptions(); track course.id) {
+              <option [value]="course.id">{{ course.name }}</option>
+            }
+            <option [value]="newCourseChoice">新增課程…</option>
+          </select>
+        </div>
+        @if (courseChoice === newCourseChoice) {
+          <div class="room-course-field">
+            <label for="course-name">課程名稱</label>
+            <input id="course-name" name="courseName" [(ngModel)]="newCourseName" [disabled]="!!busy()" required [maxlength]="courseNameMaxLength">
+          </div>
+        }
+        <div>
+          <label for="room-mode">加入方式</label>
+          <select id="room-mode" name="roomMode" [(ngModel)]="mode" [disabled]="!!busy()">
+            <option value="visitor">匿名訪客</option>
+            <option value="google">Google 登入記名</option>
+          </select>
+        </div>
+        <button class="button primary" type="submit" [disabled]="!!busy() || !connected()">
+          {{ busy() === 'create' ? '正在開房…' : retryingRoom ? '重試開房' : '開房間' }}
+        </button>
+      </form>
+    </section>
+    <class-pulse-room-list [rooms]="rooms()" [courses]="courses()" [courseOptions]="courseOptions()" [workspace]="roomListWorkspace()" [selectedId]="selected()?.id"
+      [busy]="!!busy()" (roomOpened)="chooseRoom($event)"></class-pulse-room-list>
+    @if (selected(); as room) {
+      <section class="panel room-detail" aria-labelledby="selected-title">
+        <div class="detail-heading">
+          <div>
+            <p class="eyebrow">{{ room.info.mode === 'visitor' ? '匿名訪客' : 'Google 記名' }}</p>
+            <h2 id="selected-title">{{ room.info.title }}</h2>
+            @if (room.info.courseId && courses()[room.info.courseId]; as course) {
+              <p class="muted">{{ course.name }}</p>
+            }
+          </div>
+          @if (state(); as current) {
+            <p class="status-pill" [class.live]="current.phase === 'active'"><span></span>{{ phaseLabel[current.phase] }}</p>
+          }
+        </div>
+        <div class="room-metrics">
+          <div><strong>{{ state()?.phase === 'ended' ? 0 : online() }}</strong><span>目前在線</span></div>
+          <div><strong>{{ members().length }}</strong><span>累計加入</span></div>
+        </div>
+        @if (state(); as current) {
+          <div class="actions">
+            @if (current.phase === 'waiting') {
+              <button class="button primary" type="button" (click)="transition('active')" [disabled]="!!busy() || !connected()">開始房間</button>
+            }
+            @if (current.phase !== 'ended') {
+              <button class="button secondary" type="button" (click)="transition('ended')" [disabled]="!!busy() || !connected()">結束房間</button>
+            }
+          </div>
+          @if (current.phase !== 'ended' && inviteExpired()) {
+            <p class="notice muted">邀請已到期。若需讓新參與者加入，請建立新房間。</p>
+          } @else if (current.phase !== 'ended' && roomKey()) {
+            <div class="invitation">
+              @if (qr(); as code) {
+                <button type="button" class="qr-preview" (click)="qrDialog.showModal()" aria-label="放大 QR Code">
+                  <img class="qr-image" [src]="code" width="164" height="164" alt="掃描以加入此房間的 QR Code">
+                </button>
+                <dialog #qrDialog class="qr-dialog" aria-label="加入房間的 QR Code">
+                  <h3>{{ room.info.title }}</h3>
+                  <img [src]="code" alt="掃描以加入此房間的 QR Code">
+                  <form method="dialog">
+                    <button type="submit" class="button secondary">關閉</button>
+                  </form>
+                </dialog>
+              }
+              <div class="invitation-controls">
+                <p class="muted">邀請有效至 {{ inviteExpiresAt() | date:'yyyy/MM/dd HH:mm' }}</p>
+                <label for="share-key">房間 Key</label>
+                <textarea id="share-key" readonly rows="2" [value]="roomKey()" spellcheck="false"></textarea>
+                <div class="actions">
+                  <button class="button secondary" type="button" [disabled]="!!busy()" (click)="copy(roomKey(), '房間 Key')">複製 Key</button>
+                  <button class="button secondary" type="button" [disabled]="!!busy()" (click)="copy(inviteUrl(), '邀請網址')">複製網址</button>
+                  <a class="text-link" [href]="inviteUrl()" target="_blank" rel="noopener noreferrer">開啟加入頁</a>
+                </div>
+              </div>
+            </div>
+          }
+          @if (current.phase === 'ended') {
+            <div class="archive-panel">
+              <h3>房間封存</h3>
+              @if (!sheetArchive()?.savedAt) {
+                <p class="muted">待封存。房間時間與參與紀錄已保留。</p>
+              }
+              <div class="actions">
+                @if (sheetArchive()?.savedAt) {
+                  <a class="button secondary" [href]="'https://docs.google.com/spreadsheets/d/' + sheetArchive()?.fileId + '/edit'"
+                    target="_blank" rel="noopener noreferrer">開啟 Google Sheets ↗</a>
+                } @else if (driveAccount()) {
+                  <button class="button primary" type="button" [disabled]="!!busy() || !connected()" (click)="saveToDrive()">
+                    {{ busy() === 'archive' ? '正在儲存…' : '儲存為 Google Sheets' }}
+                  </button>
+                } @else {
+                  <button class="button secondary" type="button" [disabled]="!!busy()" (click)="login()">
+                    授權 Drive 以繼續封存
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        }
+        <h3 class="participant-heading">參與紀錄</h3>
+        @if (members().length) {
+          <ul class="participant-list">
+            @for (member of members(); track member.uid) {
+              <li>
+                <span>{{ member.label }}@if (member.displayCode) {<small class="participant-code">_{{ member.displayCode }}</small>}</span>
+                @if (member.email) {<small>{{ member.email }}</small>}
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="muted">尚無人加入。</p>
+        }
+        <div class="room-management">
+          <button class="button danger" type="button" [disabled]="!!busy() || !connected()" (click)="deleteDialog.showModal()">
+            {{ busy() === 'delete' ? '正在刪除…' : '刪除房間' }}
+          </button>
+        </div>
+        <dialog #deleteDialog class="panel delete-room-dialog" aria-labelledby="delete-room-title" aria-describedby="delete-room-details">
+          <h3 id="delete-room-title">刪除「{{ room.info.title }}」？</h3>
+          <p id="delete-room-details" class="muted">這會永久刪除 Firebase 裡的房間、邀請和參與紀錄。已封存的檔案可在你的 Google Drive 查閱。</p>
+          <div class="actions">
+            <button class="button secondary" type="button" autofocus (click)="deleteDialog.close()">取消</button>
+            <button class="button danger-solid" type="button" [disabled]="!!busy() || !connected()" (click)="confirmDeleteRoom(deleteDialog)">永久刪除</button>
+          </div>
+        </dialog>
+      </section>
+    }
+    <section class="panel drive-panel actions" aria-labelledby="drive-title">
+      <h2 id="drive-title">Google Drive</h2>
+      <button class="button secondary" type="button" aria-describedby="drive-title" [disabled]="!!busy()" (click)="login()">
+        {{ busy() === 'login' ? '等待確認…' : driveAccount() ? '重新授權' : '授權' }}
+      </button>
+    </section>
+  </div>
+}
