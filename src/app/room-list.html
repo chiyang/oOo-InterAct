@@ -1,5 +1,8 @@
 <section class="panel room-list-panel" aria-labelledby="rooms-title">
-  <h2 id="rooms-title">我的房間</h2>
+  <div class="detail-heading">
+    <h2 id="rooms-title" tabindex="-1">我的房間</h2>
+    <ng-content />
+  </div>
   @if (rooms().length) {
     <div class="room-list-tools">
       <input #roomSearch type="search" aria-label="搜尋房間名稱" placeholder="搜尋房間名稱" [value]="searchText()"

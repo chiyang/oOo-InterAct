@@ -1,0 +1,65 @@
+<form class="activity-editor" (ngSubmit)="submit()">
+  <fieldset [disabled]="busy()">
+    <legend>{{ question() ? '編輯題目' : '新增題目' }}</legend>
+    <div class="activity-fields">
+      <label>活動類型
+        <select name="kind" [(ngModel)]="kind">
+          @for (type of kinds; track type) { <option [value]="type">{{ labels[type] }}</option> }
+        </select>
+      </label>
+      <label>作答秒數（0 為不限時）
+        <input type="number" name="seconds" [(ngModel)]="seconds" min="0" max="3600" step="1" required>
+      </label>
+    </div>
+    <label>題目
+      <textarea name="prompt" [(ngModel)]="prompt" rows="2" maxlength="1000" required></textarea>
+    </label>
+    @if (kind === 'poll' || kind === 'quiz') {
+      <div class="activity-options">
+        @for (option of options; track $index; let index = $index) {
+          <div class="activity-option-editor">
+            <label>選項 {{ optionKeys[index].toUpperCase() }}
+              <input [name]="'option-' + index" [(ngModel)]="options[index]" maxlength="180" required>
+            </label>
+            @if (options.length > 2) {
+              <button type="button" class="button subtle" (click)="removeOption(index)" [attr.aria-label]="'移除選項 ' + optionKeys[index].toUpperCase()">移除</button>
+            }
+          </div>
+        }
+        @if (options.length < optionKeys.length) {
+          <button type="button" class="button secondary" (click)="options.push('')">新增選項</button>
+        }
+      </div>
+    }
+    @if (kind === 'quiz') {
+      <div class="activity-fields">
+        <label>標準答案
+          <select name="correct" [(ngModel)]="correct" required>
+            <option value="">請選擇</option>
+            @for (option of options; track $index) {
+              <option [value]="optionKeys[$index]">{{ optionKeys[$index].toUpperCase() }} {{ option }}</option>
+            }
+          </select>
+        </label>
+        <label>配分
+          <input type="number" name="points" [(ngModel)]="points" min="1" max="100" step="1" required>
+        </label>
+      </div>
+    }
+    <details class="activity-image-controls" [open]="!!image()">
+      <summary>題目圖片（選填）</summary>
+      @if (image(); as preview) {
+        <img class="activity-image" [src]="preview" alt="題目圖片預覽">
+        <button type="button" class="button subtle" (click)="image.set('')">移除圖片</button>
+      }
+      <label>上傳圖片（PNG、JPEG 或 WebP，96 KB 以下）
+        <input type="file" accept="image/png,image/jpeg,image/webp" (change)="loadImage($any($event.target))">
+      </label>
+    </details>
+    @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+    <div class="actions">
+      <button type="submit" class="button primary" [disabled]="readingImage()">儲存題目</button>
+      <button type="button" class="button secondary" (click)="cancelled.emit()">取消</button>
+    </div>
+  </fieldset>
+</form>

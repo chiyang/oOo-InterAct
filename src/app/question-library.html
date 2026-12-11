@@ -1,0 +1,134 @@
+<div class="library-nav" role="group" aria-label="題庫與題組檢視">
+  <button type="button" class="button" [class.primary]="view() === 'bank'" [class.subtle]="view() !== 'bank'"
+    [attr.aria-pressed]="view() === 'bank'" (click)="view.set('bank')">題庫</button>
+  <button type="button" class="button" [class.primary]="view() === 'sets'" [class.subtle]="view() !== 'sets'"
+    [attr.aria-pressed]="view() === 'sets'" (click)="view.set('sets')">題組</button>
+</div>
+@if (error()) { <p class="notice error workspace-notice" role="alert">{{ error() }}</p> }
+@if (feedback()) { <p class="notice success workspace-notice" role="status">{{ feedback() }}</p> }
+
+@if (view() === 'bank') {
+  <section class="panel library-panel" aria-labelledby="library-title">
+    <div class="detail-heading">
+      <h2 id="library-title">分類題庫</h2>
+      <div class="actions">
+        <button type="button" class="button secondary" [disabled]="busy()" (click)="editCategory('new', categoryDialog)">新增分類</button>
+        @if (categoryId()) {
+          <button type="button" class="button primary" [disabled]="busy()" (click)="editQuestion('', editorDialog)">新增題目</button>
+        }
+      </div>
+    </div>
+
+    <dialog #categoryDialog class="activity-dialog" aria-label="分類設定" (close)="editingCategory.set(null)">
+      <h2>{{ editingCategory() === 'rename' ? '分類改名' : '新增分類' }}</h2>
+      @if (modalError()) { <p class="notice error" role="alert">{{ modalError() }}</p> }
+      <form class="activity-editor" (ngSubmit)="storeCategory(categoryDialog)">
+        <label>分類名稱
+          <input name="categoryName" [(ngModel)]="categoryName" [disabled]="busy()" maxlength="100" required>
+        </label>
+        <div class="actions">
+          <button type="submit" class="button primary" [disabled]="busy() || !connected()">儲存分類</button>
+          <button type="button" class="button subtle" [disabled]="busy()" (click)="categoryDialog.close()">取消</button>
+        </div>
+      </form>
+    </dialog>
+    @if (categories().length) {
+      <div class="library-tools">
+        <div class="library-category-select">
+          <label>分類
+            <select name="bankCategory" [ngModel]="categoryId()" (ngModelChange)="chooseCategory($event)" [disabled]="busy()">
+              @for (category of categories(); track category.id) { <option [value]="category.id">{{ category.name }}</option> }
+            </select>
+          </label>
+          <button type="button" class="button subtle" [disabled]="busy()" (click)="editCategory('rename', categoryDialog)">改名</button>
+        </div>
+        <label>搜尋題目
+          <input type="search" [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="輸入題幹關鍵字">
+        </label>
+      </div>
+    }
+    <dialog #editorDialog class="activity-dialog" aria-label="題目編輯" (close)="editingQuestion.set(null)">
+      @if (modalError()) { <p class="notice error" role="alert">{{ modalError() }}</p> }
+      @if (editingQuestion() !== null) {
+        <class-pulse-question-editor [questionId]="editingQuestion() ?? ''" [question]="bank().questions?.[editingQuestion() ?? '']"
+          [busy]="busy() || !connected()" (saved)="storeQuestion($event, editorDialog)" (cancelled)="editorDialog.close()" />
+      }
+    </dialog>
+    @if (categoryId()) {
+      <ul class="activity-list">
+        @for (question of questions(); track question.id) {
+          <li>
+            <div class="activity-item-copy">
+              <small>{{ labels[question.kind] }}</small>
+              <strong>{{ question.prompt }}</strong>
+            </div>
+            <button type="button" class="button subtle" [disabled]="busy()" (click)="editQuestion(question.id, editorDialog)">編輯</button>
+          </li>
+        } @empty {
+          <li class="muted">{{ search().trim() ? '找不到符合的題目。' : '這個分類還沒有題目。' }}</li>
+        }
+      </ul>
+    } @else if (!editingCategory()) {
+      <p class="notice library-tools">先新增分類，再建立第一道題目。</p>
+    }
+  </section>
+} @else {
+  <section class="panel library-panel" aria-labelledby="set-title">
+    <div class="detail-heading">
+      <h2 id="set-title">整堂課題組</h2>
+      <button type="button" class="button primary" [disabled]="busy() || !categories().length || setQuestions().length >= maxSetQuestions"
+        (click)="pickerOpen.set(true); picker.showModal()">從題庫選題</button>
+    </div>
+    <form class="activity-editor" (ngSubmit)="storeSet()">
+      <div class="library-tools">
+        <label>選擇題組
+          <select name="setPicker" [ngModel]="setId()" (ngModelChange)="chooseSet($event)" [disabled]="busy()">
+            <option value="">新增題組</option>
+            @for (item of sets(); track item.id) { <option [value]="item.id">{{ item.name }}</option> }
+          </select>
+        </label>
+        <label>題組名稱
+          <input name="setName" [(ngModel)]="setName" [disabled]="busy()" maxlength="100" required>
+        </label>
+      </div>
+      <ol class="activity-list ordered-activities">
+        @for (id of setQuestions(); track id; let index = $index; let first = $first; let last = $last) {
+          <li>
+            <div class="activity-row">
+              <div class="activity-item-copy"><strong>{{ bank().questions?.[id]?.prompt ?? '題目不存在' }}</strong></div>
+              <div class="actions">
+                <button type="button" class="button subtle" [disabled]="busy() || first" (click)="moveQuestion(index, -1)" [attr.aria-label]="'上移第 ' + (index + 1) + ' 題'">↑</button>
+                <button type="button" class="button subtle" [disabled]="busy() || last" (click)="moveQuestion(index, 1)" [attr.aria-label]="'下移第 ' + (index + 1) + ' 題'">↓</button>
+                <button type="button" class="button subtle" [disabled]="busy()" (click)="removeQuestion(id)">移出</button>
+              </div>
+            </div>
+          </li>
+        } @empty {
+          <li class="muted">按「從題庫選題」加入題目。</li>
+        }
+      </ol>
+      <div class="actions">
+        <button type="submit" class="button primary" [disabled]="busy() || !connected() || !setName.trim() || !setQuestions().length">儲存題組</button>
+        @if (setId()) {
+          <button type="button" class="button subtle" [disabled]="busy()" (click)="chooseSet('')">另建題組</button>
+          <button type="button" class="button danger" [disabled]="busy() || !connected()" (click)="deletingSet.set(true)">刪除題組</button>
+        }
+      </div>
+    </form>
+    @if (deletingSet()) {
+      <div class="notice">
+        <p>確定刪除這個題組？</p>
+        <div class="actions">
+          <button type="button" class="button danger-solid" [disabled]="busy() || !connected()" (click)="removeSet()">確認刪除</button>
+          <button type="button" class="button subtle" (click)="deletingSet.set(false)">取消</button>
+        </div>
+      </div>
+    }
+    <dialog #picker class="activity-dialog" aria-label="從題庫選題" (close)="pickerOpen.set(false)">
+      @if (pickerOpen()) {
+        <class-pulse-question-picker [database]="database()" source="category" [existing]="setQuestions()" [limit]="maxSetQuestions - setQuestions().length"
+          (picked)="addQuestions($event, picker)" (cancelled)="picker.close()" />
+      }
+    </dialog>
+  </section>
+}

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {deleteApp} from 'firebase/app';
+import {copySetDrafts, publicQuestion, type QuestionBank} from '../src/app/activity-content';
 import {loadSettings, loadWorkspaceTab, makeRoomKey, parseFirebase, readRoomKey, saveWorkspaceTab} from '../src/app/config';
 import {DriveSession} from '../src/app/drive';
 import {connectProject} from '../src/app/firebase';
 import {displayRoomMembers} from '../src/app/rooms';
+import {activityTables} from '../src/app/sheets-archive';
 
 const firebase = {
   apiKey: 'example_api_key',
@@ -198,4 +200,149 @@ test('Sheets creation uses the course folder and writes literal values in one re
   await drive.writeRoomSheet(id, roomId, [['欄位', '內容']], [['顯示名稱'], ['=暱稱']]);
   await drive.writeRoomSheet(id, roomId, [['欄位', '內容']], [['顯示名稱'], ['=暱稱']]);
   assert.equal(batches, 1);
+});
+
+test('phase two topic set copies current questions in order and never publishes grading fields', () => {
+  const quiz = {kind: 'quiz' as const, prompt: 'Quiz', correct: 'b', points: 7, seconds: 45, options: {a: 'A', b: 'B'}};
+  const bank: QuestionBank = {
+    questions: {
+      one: {...quiz, categoryId: 'first'},
+      two: {categoryId: 'second', kind: 'poll', prompt: 'Poll', seconds: 0, options: {a: 'Yes', b: 'No'}}
+    },
+    sets: {lesson: {name: 'Lesson', questionIds: ['two', 'one']}}
+  };
+  const first = copySetDrafts(bank, 'lesson');
+  assert.equal(first.two.order, 0);
+  assert.equal(first.one.order, 1);
+  assert.deepEqual(first.one.question, quiz);
+  first.one.question.options!['a'] = 'Room-only edit';
+  bank.questions!['one'].prompt = 'Updated in bank';
+  const second = copySetDrafts(bank, 'lesson');
+  assert.equal(first.one.question.prompt, 'Quiz');
+  assert.equal(second.one.question.options?.['a'], 'A');
+  assert.equal(second.one.question.prompt, 'Updated in bank');
+  const published = publicQuestion(second.one.question);
+  assert.equal('correct' in published || 'points' in published, false);
+  assert.deepEqual(Object.keys(published.options ?? {}), ['a', 'b']);
+});
+
+test('phase two Sheet includes published activities and scores as literal cells', async t => {
+  const quiz = {kind: 'quiz' as const, prompt: '=quiz text', correct: 'b', points: 7, seconds: 30, options: {a: 'A', b: 'B'}};
+  const member = {uid: 'participant', label: 'Guest', email: 'participant@example.com', displayCode: 'abc123', joinedAt: 3};
+  const tables = activityTables({
+    room: {title: 'Demo', mode: 'google', createdAt: 1},
+    state: {phase: 'ended', startedAt: 2, endedAt: 10},
+    members: [member],
+    participants: [member],
+    drafts: {quiz: {order: 0, question: quiz}},
+    published: {quiz: {question: publicQuestion(quiz), openedAt: 4}},
+    replies: {quiz: {participant: {value: 'b', receivedAt: 5}}}
+  });
+  assert.equal(tables[0].rows[1][2], '=quiz text');
+  assert.deepEqual(tables[1].rows[1].slice(1, 5), ['Guest', 'abc123', 'B', 7]);
+  assert.equal(tables[1].rows[1].at(-1), 'participant@example.com');
+
+  let batch: Array<Record<string, any>> = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/about?')) return Response.json({user: {emailAddress: 'host@example.com'}});
+    if (url.endsWith(':batchUpdate')) {
+      batch = JSON.parse(String(init?.body)).requests;
+      return Response.json({});
+    }
+    return Response.json({sheets: [{properties: {sheetId: 0, title: 'Sheet1'}}]});
+  });
+  const drive = new DriveSession();
+  await drive.connect('mock-token', 'host@example.com');
+  await drive.writeRoomSheet('test-file', 'test-room', [['場次']], [['參與者']], tables);
+  assert.deepEqual(batch.filter(request => request['addSheet']).map(request => request['addSheet'].properties.title), [
+    '參與紀錄', '活動題目', '活動回覆'
+  ]);
+  const agenda = batch.find(request => request['updateCells']?.start.sheetId === 2);
+  assert.deepEqual(agenda?.['updateCells'].rows[1].values[2].userEnteredValue, {stringValue: '=quiz text'});
+});
+
+test('form-round archive counts skipped answers and retains each supplemented response time', () => {
+  const poll = {kind: 'poll' as const, prompt: 'Vote', seconds: 0, options: {a: 'A', b: 'B'}};
+  const quiz = {kind: 'quiz' as const, prompt: 'Quiz', seconds: 20, options: {a: 'X', b: 'Y'}, correct: 'b', points: 7};
+  const member = {uid: 'attendee', label: 'Participant', joinedAt: 1};
+  const late = {uid: 'late', label: 'Late participant', joinedAt: 2};
+  const tables = activityTables({
+    room: {title: 'Class', mode: 'visitor', createdAt: 1},
+    state: {phase: 'ended', startedAt: 2, endedAt: 11_000},
+    members: [member, late],
+    participants: [member, late],
+    drafts: {p: {order: 0, question: poll}, q: {order: 1, question: quiz}},
+    published: {form: {openedAt: 3_000, resumedAt: 6_000, closedAt: 10_000, form: {title: 'Together', seconds: 60, questions: {
+      p: {order: 0, question: publicQuestion(poll)}, q: {order: 1, question: publicQuestion(quiz)}
+    }}}},
+    replies: {form: {
+      attendee: {receivedAt: 4_000, answers: {p: {value: 'a', receivedAt: 4_000}, q: {value: 'b', receivedAt: 7_000}}},
+      late: {receivedAt: 8_000, answers: {p: {value: 'b', receivedAt: 8_000}}}
+    }}
+  });
+  assert.deepEqual(tables[0].rows.slice(1).map(row => [row[2], row[6], row[9], row[10]]), [
+    ['Vote', 60, 2, 'Together'], ['Quiz', 60, 1, 'Together']
+  ]);
+  assert.deepEqual(tables[1].rows.at(-1)?.slice(0, 5), [2, 'Participant', '', 'Y', 7]);
+  assert.equal(tables[1].rows.at(-1)?.at(-1), '');
+  assert.notEqual(tables[1].rows[1][5], tables[1].rows[3][5]);
+});
+
+test('reopened room updates existing Sheets tabs and an interrupted acknowledgement is safe to retry', async t => {
+  const roomId = 'reopened-room';
+  const fileId = 'original_sheet';
+  const marker = {metadataKey: 'classPulseRoom', metadataValue: roomId};
+  const revisionKey = 'classPulseArchiveEndedAt';
+  let archivedEnd: string | undefined;
+  let attempts = 0;
+  let leaseChecks = 0;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/about')) return Response.json({user: {emailAddress: 'host@example.com'}});
+    if (url.pathname.endsWith(':batchUpdate')) {
+      assert.equal(url.pathname, '/v4/spreadsheets/' + fileId + ':batchUpdate');
+      attempts++;
+      const requests: Array<Record<string, any>> = JSON.parse(String(init?.body)).requests;
+      assert.equal(requests.filter(request => request['addSheet']).length, 0);
+      assert.equal(requests.some(request => request['updateCells']?.start.sheetId === 9), false);
+      const replies = requests.find(request => request['updateCells']?.start.sheetId === 5);
+      assert.equal(replies?.['updateCells'].fields, 'userEnteredValue');
+      const replySheet = requests.find(request => request['updateSheetProperties']?.properties.sheetId === 5);
+      assert.equal(replySheet?.['updateSheetProperties'].properties.gridProperties.frozenRowCount, 2);
+      assert.deepEqual(replies?.['updateCells'].rows[2].values[0].userEnteredValue, {stringValue:'續場回覆'});
+      const stamp = requests.at(-1);
+      if (attempts === 1) {
+        assert.equal(stamp?.['createDeveloperMetadata'].developerMetadata.metadataKey, revisionKey);
+        archivedEnd = stamp?.['createDeveloperMetadata'].developerMetadata.metadataValue;
+        throw new Error('Connection lost after Google applied the batch');
+      }
+      assert.deepEqual(stamp?.['updateDeveloperMetadata'].dataFilters, [{developerMetadataLookup: {metadataKey: revisionKey, visibility: 'DOCUMENT'}}]);
+      archivedEnd = stamp?.['updateDeveloperMetadata'].developerMetadata.metadataValue;
+      return Response.json({});
+    }
+    assert.equal(url.pathname, '/v4/spreadsheets/' + fileId);
+    return Response.json({
+      sheets: [
+        {properties: {sheetId: 9, title: '手動筆記'}}, {properties: {sheetId: 0, title: '場次'}},
+        {properties: {sheetId: 3, title: '參與紀錄'}}, {properties: {sheetId: 5, title: '活動回覆', gridProperties: {frozenRowCount: 2}}}
+      ],
+      developerMetadata: archivedEnd ? [marker, {metadataKey: revisionKey, metadataValue: archivedEnd}] : [marker]
+    });
+  });
+
+  const drive = new DriveSession();
+  await drive.connect('mock-token', 'host@example.com');
+  const write = (endedAt: number) => drive.writeRoomSheet(
+    fileId, roomId, [['欄位', '內容']], [['顯示名稱']],
+    [{title: '活動回覆', rows: [['回覆'], ['原有回覆'], ['續場回覆']]}],
+    {endedAt, verifyLease: async () => { leaseChecks++; }}
+  );
+  await assert.rejects(write(20), /無法連線/);
+  await write(20);
+  await write(30);
+  await write(20);
+  assert.equal(attempts, 2);
+  assert.equal(leaseChecks, 2);
+  assert.equal(archivedEnd, '30');
 });

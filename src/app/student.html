@@ -29,6 +29,10 @@
           <p class="notice muted">連線中斷或重連中，會在恢復後同步最新狀態。</p>
         }
       </div>
+      @if (activities(); as context) {
+        <class-pulse-audience-activity [database]="context.db" [roomId]="context.roomId" [participantId]="context.uid"
+          [active]="state()?.phase === 'active'" [connected]="connected()" />
+      }
     } @else if (invitation()?.mode === 'visitor') {
       <form class="visitor-join-form" (ngSubmit)="join()">
         <label for="visitor-name">顯示名稱（選填）</label>

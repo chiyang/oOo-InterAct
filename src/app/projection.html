@@ -1,0 +1,25 @@
+<section class="panel projection-panel">
+  <div class="detail-heading">
+    <div>
+      <p class="eyebrow">投影畫面</p>
+      <h1>{{ title() || '活動投影' }}</h1>
+    </div>
+    @if (state(); as current) {
+      <p class="status-pill" [class.live]="current.phase === 'active'"><span></span>{{ labels[current.phase] }}</p>
+    }
+  </div>
+  @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+  @if (context(); as room) {
+    <div class="projection-content">
+      <class-pulse-audience-activity [database]="room.db" [roomId]="room.roomId" [active]="state()?.phase === 'active'" [projection]="true" />
+      @if (qr() && state()?.phase !== 'ended') {
+        <a class="projection-qr" [href]="inviteUrl()">
+          <img [src]="qr()" width="140" height="140" alt="掃描 QR Code 加入房間">
+          <span>掃碼加入</span>
+        </a>
+      }
+    </div>
+  } @else {
+    <a class="text-link back-link" routerLink="/teacher">返回活動工作台</a>
+  }
+</section>

@@ -12,5 +12,5 @@
     "lib": ["ES2022", "DOM"]
   },
   "angularCompilerOptions": {"strictTemplates": true},
-  "files": ["src/main.ts"]
+  "files": ["src/main.ts", "src/plotly-basic.d.ts"]
 }

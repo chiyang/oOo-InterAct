@@ -5,7 +5,8 @@ import {RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
 const themes = [
   {id: 'tmu', label: '北醫紅褐'},
   {id: 'blue', label: '靛藍'},
-  {id: 'plum', label: '暮紫'}
+  {id: 'plum', label: '暮紫'},
+  {id: 'green', label: '墨綠'}
 ];
 const themeStorageKey = 'classpulse.theme.v1';
 

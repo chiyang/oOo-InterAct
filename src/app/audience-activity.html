@@ -1,0 +1,108 @@
+<ng-template #optionContent let-label="label" let-ratio="ratio">
+  <span class="option-progress-copy">
+    <span class="option-progress-label">
+      <span>{{ label }}</span>
+      @if (ratio) { <small>{{ ratio.count }} 票 · {{ ratio.percent }}%</small> }
+    </span>
+    @if (ratio) { <progress class="answer-progress-bar" [value]="ratio.percent" max="100" aria-hidden="true"></progress> }
+  </span>
+</ng-template>
+
+@if (activity(); as current) {
+  <section class="audience-activity" [class.projected-activity]="projection()" aria-label="目前活動">
+    <div class="detail-heading">
+      <p class="eyebrow">{{ current.question ? labels[current.question.kind] : '課堂表單 · ' + questions().length + ' 題' }}</p>
+      @if (acceptsReply() && remaining() !== null) {
+        <span class="status-pill live"><span></span>剩餘 {{ remaining() }} 秒</span>
+      } @else if (!acceptsReply()) {
+        <span class="status-pill"><span></span>作答已截止</span>
+      }
+    </div>
+    <h2 class="activity-prompt" aria-live="polite">{{ current.form?.title ?? current.question?.prompt }}</h2>
+    @if (progress(); as currentProgress) {
+      <div class="answer-progress">
+        <p class="option-progress-label" role="status">
+          <span>已提交 <strong>{{ currentProgress.count }} / {{ currentProgress.total }} 人</strong></span>
+          <strong>{{ currentProgress.percent }}%</strong>
+        </p>
+        <progress class="answer-progress-bar" [value]="currentProgress.count" [max]="currentProgress.total" aria-hidden="true"></progress>
+      </div>
+    }
+    <form class="activity-response" [class.form-response]="!!current.form" (ngSubmit)="submit()">
+      @for (item of questions(); track item.id; let index = $index) {
+        @let ratios = optionRatios()[item.id];
+        <section class="audience-question">
+          @if (current.form) {
+            <h3 class="activity-prompt">{{ index + 1 }}. {{ item.question.prompt }}</h3>
+          }
+          @if (item.question.image; as image) {
+            <img class="activity-image" [src]="image" alt="題目附圖">
+          }
+          @if (canAnswer() && canChange(item.id, item.question.kind)) {
+            @if (item.options.length) {
+              <fieldset [disabled]="readOnly()" [attr.aria-label]="'第 ' + (index + 1) + ' 題的選項'">
+                @for (option of item.options; track option[0]) {
+                  <label class="response-choice">
+                    <input type="radio" [name]="item.id" [attr.name]="item.id" [value]="option[0]"
+                      [ngModel]="answers()[item.id]" (ngModelChange)="chooseAnswer(item.id, $event)">
+                    <ng-container [ngTemplateOutlet]="optionContent" [ngTemplateOutletContext]="{label: option[1], ratio: ratios?.[option[0]]}" />
+                  </label>
+                }
+              </fieldset>
+            } @else if (item.question.kind === 'qa') {
+              <label class="activity-block-label">回覆
+                <textarea [name]="item.id" [disabled]="readOnly()" [ngModel]="answers()[item.id]"
+                  (ngModelChange)="chooseAnswer(item.id, $event)" rows="2" maxlength="1000"></textarea>
+              </label>
+            } @else if (current.form) {
+              <label class="activity-check">
+                <input type="checkbox" [name]="item.id" [disabled]="readOnly()" [ngModel]="answers()[item.id] === 'present'"
+                  (ngModelChange)="chooseAnswer(item.id, $event ? 'present' : '')">簽到
+              </label>
+            }
+          } @else if (canAnswer() && savedAnswer(item.id)) {
+            <p class="muted">已作答，原回覆保留</p>
+          } @else if (projection() && !ratios && !resultFor(item.id) && item.options.length) {
+            <ul class="activity-counts">
+              @for (option of item.options; track option[0]) { <li>{{ option[1] }}</li> }
+            </ul>
+          }
+          @if (ratios && (!canAnswer() || !canChange(item.id, item.question.kind))) {
+            <ul class="live-option-list" aria-label="即時答案比例">
+              @for (option of item.options; track option[0]) {
+                <li><ng-container [ngTemplateOutlet]="optionContent" [ngTemplateOutletContext]="{label: option[1], ratio: ratios[option[0]]}" /></li>
+              }
+            </ul>
+          }
+          @if (resultFor(item.id); as result) {
+            <class-pulse-activity-results [question]="item.question" [result]="result" />
+            @if (scoreFor(item.id, result) !== null) { <p>本題得分 <strong>{{ scoreFor(item.id, result) }} / {{ result.points }}</strong></p> }
+          }
+        </section>
+      }
+      @if (canAnswer()) {
+        <div class="actions">
+          <button class="button primary" type="submit" [disabled]="readOnly() || ((!!current.form || editing()) && !filled())">
+            {{ editing() ? (canSupplement() ? '儲存補答' : '儲存修改') : current.form ? '送出整份表單' : current.question.kind === 'checkin' ? '簽到' : '送出回覆' }}
+          </button>
+          @if (editing()) { <button class="button subtle" type="button" (click)="editing.set(false)">取消</button> }
+          @if (current.form && !editing()) { <span class="muted" aria-live="polite">已填 {{ filled() }} / {{ questions().length }} 題</span> }
+        </div>
+      }
+    </form>
+    @if (saving() === id()) {
+      <p class="muted" role="status">正在送出…</p>
+    } @else if (reply() && !canAnswer()) {
+      <div class="notice success activity-receipt">
+        <p role="status">{{ current.form ? '已送出表單' : current.question.kind === 'checkin' ? '已簽到' : '已送出回覆' }}</p>
+        @if (canEdit()) {
+          <button type="button" class="button secondary" [disabled]="readOnly()" (click)="beginEdit()">{{ canSupplement() ? '補答或修改' : '修改答案' }}</button>
+        }
+      </div>
+    }
+    @if (current.formResult) { <p class="muted">{{ current.formResult.total }} 人已送出表單</p> }
+    @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+  </section>
+} @else if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}

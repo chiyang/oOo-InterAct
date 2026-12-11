@@ -134,7 +134,8 @@ export function loadWorkspaceTab(scope: string): WorkspaceTab {
         typeof request.identity.token === 'string' && roomIdentifier.test(request.identity.token) &&
         typeof request.title === 'string' && request.title.length > 0 && request.title.length <= 100 &&
         (request.mode === 'visitor' || request.mode === 'google') &&
-        (request.courseId === undefined || (typeof request.courseId === 'string' && courseIdentifier.test(request.courseId)))) {
+        (request.courseId === undefined || (typeof request.courseId === 'string' && courseIdentifier.test(request.courseId))) &&
+        (request.questionSetId === undefined || (typeof request.questionSetId === 'string' && roomIdentifier.test(request.questionSetId)))) {
       tab.pendingRoom = request;
     }
     return tab;

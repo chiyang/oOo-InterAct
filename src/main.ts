@@ -11,6 +11,7 @@ void bootstrapApplication(AppComponent, {
       {path: '', component: HomeComponent},
       {path: 'teacher', loadComponent: () => import('./app/teacher').then(module => module.TeacherComponent)},
       {path: 'join', loadComponent: () => import('./app/student').then(module => module.StudentComponent)},
+      {path: 'present', loadComponent: () => import('./app/projection').then(module => module.ProjectionComponent)},
       {path: '**', redirectTo: ''}
     ], withHashLocation())
   ]

@@ -4,6 +4,7 @@ const fileFields = 'id,trashed,mimeType,parents,appProperties';
 const folderMime = 'application/vnd.google-apps.folder';
 const spreadsheetMime = 'application/vnd.google-apps.spreadsheet';
 const sheetMarker = 'classPulseRoom';
+const archiveMarker = 'classPulseArchiveEndedAt';
 
 interface DriveFile {
   id: string;
@@ -16,7 +17,7 @@ interface DriveFile {
 interface SheetProperties {
   sheetId: number;
   title: string;
-  gridProperties?: {rowCount?: number; columnCount?: number};
+  gridProperties?: {rowCount?: number; columnCount?: number; frozenRowCount?: number};
 }
 
 interface Spreadsheet {
@@ -36,20 +37,29 @@ export class DriveError extends Error {
 }
 
 type CellValue = string | number;
+export interface SheetTable {
+  title: string;
+  rows: CellValue[][];
+}
+
+interface ArchiveWrite {
+  endedAt: number;
+  verifyLease: () => Promise<void>;
+}
 
 function postJson(body: unknown): RequestInit {
   return {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
 }
 
-function sheetRows(sheetId: number, rows: CellValue[][]) {
+function sheetRows(sheetId: number, rows: CellValue[][], initialize: boolean) {
   return {
     updateCells: {
       start: {sheetId, rowIndex: 0, columnIndex: 0},
-      fields: 'userEnteredValue,userEnteredFormat.textFormat',
+      fields: initialize ? 'userEnteredValue,userEnteredFormat.textFormat' : 'userEnteredValue',
       rows: rows.map((row, index) => ({
         values: row.map(cell => ({
           userEnteredValue: typeof cell === 'number' ? {numberValue: cell} : {stringValue: cell},
-          ...(index === 0 ? {userEnteredFormat: {textFormat: {bold: true}}} : {})
+          ...(initialize && index === 0 ? {userEnteredFormat: {textFormat: {bold: true}}} : {})
         }))
       }))
     }
@@ -141,36 +151,52 @@ export class DriveSession {
     return file.id;
   }
 
-  async writeRoomSheet(fileId: string, roomId: string, overview: CellValue[][], participants: CellValue[][]): Promise<void> {
+  async writeRoomSheet(
+    fileId: string, roomId: string, overview: CellValue[][], participants: CellValue[][], activities: SheetTable[] = [], archive?: ArchiveWrite
+  ): Promise<void> {
     const url = sheetsApi + '/' + encodeURIComponent(fileId);
     const spreadsheet = await this.request<Spreadsheet>(url + '?fields=sheets(properties),developerMetadata(metadataKey,metadataValue)');
-    if (spreadsheet.developerMetadata?.some(item => item.metadataKey === sheetMarker && item.metadataValue === roomId)) return;
+    const roomMarker = spreadsheet.developerMetadata?.find(item => item.metadataKey === sheetMarker);
+    const revision = spreadsheet.developerMetadata?.find(item => item.metadataKey === archiveMarker);
+    if (roomMarker && roomMarker.metadataValue !== roomId) throw new Error('這份試算表屬於其他房間。');
+    if (roomMarker && (!archive || (revision && Number(revision.metadataValue) >= archive.endedAt))) return;
     const sheets = spreadsheet.sheets?.map(sheet => sheet.properties) ?? [];
-    const first = sheets.find(sheet => sheet.title === '場次') ?? sheets[0];
-    if (!first) throw new Error('Google Sheets 未傳回初始工作表。');
-    const existing = sheets.find(sheet => sheet.title === '參與紀錄' && sheet.sheetId !== first.sheetId);
-    const participantId = existing?.sheetId ?? Math.max(...sheets.map(sheet => sheet.sheetId)) + 1;
+    if (!sheets.length) throw new Error('Google Sheets 未傳回初始工作表。');
+    const first = sheets.find(sheet => sheet.title === '場次') ?? (roomMarker ? undefined : sheets[0]);
+    let nextSheetId = Math.max(...sheets.map(sheet => sheet.sheetId)) + 1;
+    const overviewTable = {title: '場次', rows: overview, sheet: first, id: first?.sheetId ?? nextSheetId++};
+    const tables = [overviewTable, ...[{title: '參與紀錄', rows: participants}, ...activities].map(table => {
+      const sheet = sheets.find(item => item.title === table.title && item.sheetId !== first?.sheetId);
+      return {...table, sheet, id: sheet?.sheetId ?? nextSheetId++};
+    })];
     const grids = (sheet: SheetProperties | undefined, rows: CellValue[][]) => ({
-      frozenRowCount: 1,
+      frozenRowCount: sheet && roomMarker ? sheet.gridProperties?.frozenRowCount ?? 0 : 1,
       rowCount: Math.max(sheet?.gridProperties?.rowCount ?? 30, rows.length),
       columnCount: Math.max(sheet?.gridProperties?.columnCount ?? rows[0].length, rows[0].length)
     });
     const configure = (sheetId: number, title: string, gridProperties: ReturnType<typeof grids>) => ({
       updateSheetProperties: {properties: {sheetId, title, gridProperties}, fields: 'title,gridProperties'}
     });
+    const metadata = (metadataKey: string, metadataValue: string) => ({
+      createDeveloperMetadata: {developerMetadata: {metadataKey, metadataValue, visibility: 'DOCUMENT', location: {spreadsheet: true}}}
+    });
+    const updateRevision = (metadataValue: string) => ({
+      updateDeveloperMetadata: {
+        dataFilters: [{developerMetadataLookup: {metadataKey: archiveMarker, visibility: 'DOCUMENT'}}],
+        developerMetadata: {metadataValue}, fields: 'metadataValue'
+      }
+    });
     const requests = [
-      configure(first.sheetId, '場次', grids(first, overview)),
-      existing ? configure(participantId, '參與紀錄', grids(existing, participants)) :
-        {addSheet: {properties: {sheetId: participantId, title: '參與紀錄', gridProperties: grids(undefined, participants)}}},
-      sheetRows(first.sheetId, overview),
-      sheetRows(participantId, participants),
-      ...[[first.sheetId, overview[0].length], [participantId, participants[0].length]].map(([sheetId, endIndex]) => ({
-        autoResizeDimensions: {dimensions: {sheetId, dimension: 'COLUMNS', startIndex: 0, endIndex}}
+      ...tables.map(({title, rows, sheet, id}) => sheet ? configure(id, title, grids(sheet, rows)) :
+        {addSheet: {properties: {sheetId: id, title, gridProperties: grids(undefined, rows)}}}),
+      ...tables.map(({rows, id, sheet}) => sheetRows(id, rows, !roomMarker || !sheet)),
+      ...tables.filter(({sheet}) => !roomMarker || !sheet).map(({rows, id}) => ({
+        autoResizeDimensions: {dimensions: {sheetId: id, dimension: 'COLUMNS', startIndex: 0, endIndex: rows[0].length}}
       })),
-      {createDeveloperMetadata: {developerMetadata: {
-        metadataKey: sheetMarker, metadataValue: roomId, visibility: 'DOCUMENT', location: {spreadsheet: true}
-      }}}
+      ...(roomMarker ? [] : [metadata(sheetMarker, roomId)]),
+      ...(archive ? [revision ? updateRevision(String(archive.endedAt)) : metadata(archiveMarker, String(archive.endedAt))] : [])
     ];
+    await archive?.verifyLease();
     await this.request(url + ':batchUpdate', postJson({requests}));
   }
 

@@ -1,6 +1,9 @@
 import type {User} from 'firebase/auth';
+import {bankPath, copySetDrafts, type RoomDrafts} from './activity-content';
+import type {ActivityResponses, PublishedActivities} from './activity-session';
 import {
   get,
+  increment,
   onDisconnect,
   onValue,
   push,
@@ -26,6 +29,7 @@ export interface RoomInfo {
 export interface RoomState {
   phase: Phase;
   startedAt?: number;
+  resumedAt?: number;
   endedAt?: number;
 }
 
@@ -39,6 +43,7 @@ export interface RoomRequest {
   title: string;
   mode: AccessMode;
   courseId?: string;
+  questionSetId?: string;
 }
 
 export interface Invite {
@@ -52,6 +57,7 @@ export interface Member {
   label: string;
   email?: string;
   joinedAt: number;
+  progressCounted?: true;
 }
 
 export interface DisplayMember extends Member {
@@ -63,16 +69,20 @@ export interface SheetArchive {
   account: string;
   fileId?: string;
   savedAt?: number;
-  lease?: {id: string; startedAt: number};
+  savedEndedAt?: number;
+  lease?: {id: string; startedAt: number; endedAt?: number};
 }
 
 const root = 'classPulse';
-const roomPath = (id: string) => root + '/rooms/' + id;
+export const roomPath = (id: string) => root + '/rooms/' + id;
+export const roomMemberCountPath = (id: string) => roomPath(id) + '/memberCount';
 const indexPath = (id: string) => root + '/roomIndex/' + id;
 const invitePath = (token: string) => root + '/invites/' + token;
 const deletedRoomPath = (id: string) => root + '/deletedRooms/' + id;
 export const memberLabelMaxLength = 120;
 export const sheetArchivePath = (id: string) => roomPath(id) + '/sheetArchive';
+export const archiveLeaseDuration = 120_000;
+const invitationDuration = 24 * 60 * 60 * 1000;
 export const phaseLabel: Record<Phase, string> = {waiting: '等候中', active: '進行中', ended: '已結束'};
 
 export function newRoomIdentity(): RoomIdentity {
@@ -90,15 +100,16 @@ export async function checkOwner(db: Database, uid: string): Promise<boolean> {
   }
 }
 
-export async function createRoom(db: Database, {identity, title, mode, courseId}: RoomRequest): Promise<void> {
+export async function createRoom(db: Database, {identity, title, mode, courseId, questionSetId}: RoomRequest): Promise<void> {
   const path = roomPath(identity.id);
   const token = ref(db, path + '/token');
   if ((await get(token)).val() === identity.token) return;
   const info = {title, mode, createdAt: serverTimestamp(), ...(courseId ? {courseId} : {})};
-  const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+  const expiresAt = Date.now() + invitationDuration;
   try {
+    const drafts = questionSetId ? copySetDrafts((await get(ref(db, bankPath))).val() ?? {}, questionSetId) : undefined;
     await update(ref(db), {
-      [path]: {info, state: {phase: 'waiting'}, token: identity.token},
+      [path]: {info, state: {phase: 'waiting'}, token: identity.token, ...(drafts ? {drafts} : {})},
       [indexPath(identity.id)]: info,
       [invitePath(identity.token)]: {roomId: identity.id, title, mode, expiresAt}
     });
@@ -174,6 +185,18 @@ export function watchSheetArchive(db: Database, id: string, receive: (value: She
   return onValue(ref(db, sheetArchivePath(id)), snap => receive(snap.val()), error);
 }
 
+export function archiveIsCurrent(archive: SheetArchive | null, state: RoomState | null): boolean {
+  if (!archive?.fileId || !archive.savedAt || state?.phase !== 'ended' || state.endedAt === undefined) return false;
+  if (archive.savedEndedAt !== undefined) return archive.savedEndedAt === state.endedAt;
+  return state.resumedAt === undefined && archive.savedAt >= state.endedAt;
+}
+
+export function readServerOffset(db: Database): Promise<number> {
+  return new Promise(resolve => {
+    onValue(ref(db, '.info/serverTimeOffset'), snapshot => resolve(snapshot.val() ?? 0), () => resolve(0), {onlyOnce: true});
+  });
+}
+
 export async function changePhase(db: Database, id: string, phase: 'active' | 'ended'): Promise<void> {
   const state = ref(db, roomPath(id) + '/state');
   const current: RoomState | null = (await get(state)).val();
@@ -186,10 +209,53 @@ export async function changePhase(db: Database, id: string, phase: 'active' | 'e
   }
 }
 
+export async function reopenRoom(db: Database, id: string): Promise<void> {
+  const path = roomPath(id);
+  const stateRef = ref(db, path + '/state');
+  const archiveRef = ref(db, sheetArchivePath(id));
+  const [state, token, round, archive, offset] = await Promise.all([
+    get(stateRef), roomToken(db, id), get(ref(db, path + '/currentActivityId')), get(archiveRef), readServerOffset(db)
+  ]);
+  const current = state.val() as RoomState | null;
+  if (current?.phase === 'active' && current.resumedAt !== undefined) return;
+  if (current?.phase !== 'ended' || current.endedAt === undefined) throw new Error('只能重新開放已結束的房間。');
+  const checkingArchive = (snapshot: typeof archive) => {
+    const startedAt = snapshot.child('lease/startedAt').val();
+    return typeof startedAt === 'number' && startedAt > Date.now() + offset - archiveLeaseDuration;
+  };
+  if (checkingArchive(archive)) throw new Error('目前正在更新 Google Sheets，請等封存完成後再續開。');
+
+  const changes: Record<string, unknown> = {
+    [path + '/state']: {phase: 'active', startedAt: current.startedAt ?? serverTimestamp(), resumedAt: serverTimestamp()},
+    [invitePath(token) + '/expiresAt']: Date.now() + offset + invitationDuration
+  };
+  const roundId = round.val();
+  const closePath = typeof roundId === 'string' ? path + '/published/' + roundId + '/closedAt' : undefined;
+  if (closePath && !(await get(ref(db, closePath))).exists()) changes[closePath] = current.endedAt;
+  try {
+    await update(ref(db), changes);
+  } catch (error) {
+    const [saved, latestArchive] = await Promise.all([get(stateRef), get(archiveRef)]);
+    const latest = saved.val() as RoomState | null;
+    if (latest?.phase === 'active' && (latest.resumedAt ?? 0) > current.endedAt) return;
+    if (checkingArchive(latestArchive)) throw new Error('目前正在更新 Google Sheets，請等封存完成後再續開。');
+    if (closePath && closePath in changes && latest?.endedAt === current.endedAt && (await get(ref(db, closePath))).exists()) {
+      delete changes[closePath];
+      await update(ref(db), changes);
+      return;
+    }
+    throw error;
+  }
+}
+
 export async function readInvite(db: Database, token: string): Promise<Invite> {
   const reply = await get(ref(db, invitePath(token)));
   if (!reply.exists()) throw new Error('這組房間邀請已失效。請向活動管理者確認。');
   return reply.val();
+}
+
+export function watchInvite(db: Database, token: string, receive: (invite: Invite | null) => void, error: (reason: Error) => void): Unsubscribe {
+  return onValue(ref(db, invitePath(token)), snap => receive(snap.val()), error);
 }
 
 export async function findMember(db: Database, id: string, uid: string): Promise<Member | null> {
@@ -205,7 +271,12 @@ export async function joinRoom(db: Database, invite: Invite, token: string, user
   const name = guest ? visitorName?.trim() || '訪客 ' + user.uid.slice(-6) : user.displayName || user.email || '同學';
   const label = name.slice(0, memberLabelMaxLength);
   try {
-    await set(seat, {label, joinedAt: serverTimestamp(), invite: token, ...(guest ? {} : {email: user.email})});
+    await update(ref(db), {
+      [roomPath(invite.roomId) + '/members/' + user.uid]: {
+        label, joinedAt: serverTimestamp(), invite: token, progressCounted: true, ...(guest ? {} : {email: user.email})
+      },
+      [roomMemberCountPath(invite.roomId)]: increment(1)
+    });
   } catch (error) {
     const recovered = (await get(seat)).val();
     if (recovered) return recovered;
@@ -259,6 +330,10 @@ export async function readRoomRecords(db: Database, id: string) {
   return {
     room: room.info as RoomInfo,
     state: room.state as RoomState,
-    participants: members.map(({label, email, joinedAt, displayCode}) => ({label, email, joinedAt, displayCode}))
+    participants: members.map(({label, email, joinedAt, displayCode}) => ({label, email, joinedAt, displayCode})),
+    members,
+    drafts: (room.drafts ?? {}) as RoomDrafts,
+    published: (room.published ?? {}) as PublishedActivities,
+    replies: (room.replies ?? {}) as Record<string, ActivityResponses>
   };
 }

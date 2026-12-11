@@ -1,10 +1,11 @@
 import {DatePipe, Location} from '@angular/common';
-import {Component, computed, DestroyRef, inject, signal, viewChild} from '@angular/core';
+import {afterNextRender, Component, computed, DestroyRef, inject, Injector, signal, viewChild, type ElementRef} from '@angular/core';
 import {FormsModule} from '@angular/forms';
-import {Router} from '@angular/router';
+import {Router, RouterLink} from '@angular/router';
 import {onAuthStateChanged, signOut, type User} from 'firebase/auth';
 import {toDataURL} from 'qrcode';
 import databaseRules from '../../database.rules.json';
+import type {QuestionSet} from './activity-content';
 import {
   loadSettings,
   loadWorkspaceTab,
@@ -18,9 +19,13 @@ import {
 import {courseNameMaxLength, newCourseChoice, saveCourse, watchCourses, type Courses} from './courses';
 import {DriveSession} from './drive';
 import {connectProject, errorText, signInTeacherGoogle, type ProjectSession} from './firebase';
+import {watchQuestionSets} from './question-bank';
+import {QuestionLibraryComponent} from './question-library';
+import {RoomActivitiesComponent} from './room-activities';
 import {RoomListComponent, type RoomListEntry} from './room-list';
 import {saveRoomSpreadsheet} from './sheets-archive';
 import {
+  archiveIsCurrent,
   changePhase,
   checkOwner,
   createRoom,
@@ -29,9 +34,10 @@ import {
   displayRoomMembers,
   newRoomIdentity,
   phaseLabel,
-  readInvite,
+  reopenRoom,
   roomToken,
   watchConnection,
+  watchInvite,
   watchMembers,
   watchOnline,
   watchRoomIndex,
@@ -46,13 +52,16 @@ import {
 
 @Component({
   selector: 'class-pulse-teacher',
-  imports: [FormsModule, DatePipe, RoomListComponent],
+  imports: [FormsModule, DatePipe, RouterLink, QuestionLibraryComponent, RoomActivitiesComponent, RoomListComponent],
   templateUrl: './teacher.html'
 })
 export class TeacherComponent {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
+  private readonly injector = inject(Injector);
   private readonly drive = new DriveSession();
+  private readonly permissionStep = viewChild<ElementRef<HTMLDetailsElement>>('permissionStep');
+  private readonly createDialog = viewChild<ElementRef<HTMLDialogElement>>('createDialog');
   private readonly roomList = viewChild(RoomListComponent);
   private session?: ProjectSession;
   private stopAuth?: () => void;
@@ -67,6 +76,7 @@ export class TeacherComponent {
   readonly user = signal<User | null>(null);
   readonly owner = signal(false);
   readonly checkingOwner = signal(false);
+  readonly ownerCheckError = signal('');
   readonly setupOpen = signal(!this.settings());
   readonly busy = signal('');
   readonly error = signal('');
@@ -75,6 +85,11 @@ export class TeacherComponent {
   readonly driveAccount = signal<string | undefined>(undefined);
   readonly rooms = signal<RoomListEntry[]>([]);
   readonly courses = signal<Courses>({});
+  readonly libraryOpen = signal(false);
+  readonly roomListOpen = signal(false);
+  readonly questionSets = signal<Record<string, QuestionSet>>({});
+  readonly questionSetOptions = computed(() => Object.entries(this.questionSets()).map(([id, set]) => ({id, ...set}))
+    .sort((first, second) => first.name.localeCompare(second.name, 'zh-TW')));
   readonly courseOptions = computed(() => Object.entries(this.courses())
     .map(([id, course]) => ({id, name: course.name}))
     .sort((first, second) => first.name.localeCompare(second.name, 'zh-TW')));
@@ -86,6 +101,7 @@ export class TeacherComponent {
   readonly online = signal(0);
   readonly members = signal<DisplayMember[]>([]);
   readonly sheetArchive = signal<SheetArchive | null>(null);
+  readonly sheetCurrent = computed(() => archiveIsCurrent(this.sheetArchive(), this.state()));
   readonly roomKey = signal('');
   readonly inviteUrl = signal('');
   readonly inviteExpiresAt = signal<number | undefined>(undefined);
@@ -102,10 +118,12 @@ export class TeacherComponent {
   mode: AccessMode = 'visitor';
   courseChoice = '';
   newCourseName = '';
+  questionSetChoice = '';
 
   get retryingRoom(): boolean {
     const request = this.tab.pendingRoom;
-    return request?.title === this.title.trim() && request.mode === this.mode && (request.courseId ?? '') === this.courseChoice;
+    return request?.title === this.title.trim() && request.mode === this.mode && (request.courseId ?? '') === this.courseChoice &&
+      (request.questionSetId ?? '') === this.questionSetChoice;
   }
 
   constructor() {
@@ -162,21 +180,41 @@ export class TeacherComponent {
     if (session) await this.run('logout', () => signOut(session.auth));
   }
 
+  openPermissionStep(): void {
+    this.setupOpen.set(true);
+    afterNextRender({write: () => {
+      const step = this.permissionStep()?.nativeElement;
+      if (!step) return;
+      step.open = true;
+      step.querySelector('summary')?.focus({preventScroll: true});
+      step.scrollIntoView({block: 'start'});
+    }}, {injector: this.injector});
+  }
+
   async recheckOwner(): Promise<void> {
     const session = this.session;
     const user = this.user();
-    if (!session || !user) return;
+    if (!session || !user || this.checkingOwner()) return;
     await this.run('owner', async () => {
-      const confirmed = await this.loadOwner(session, user);
-      if (confirmed === true) {
-        this.message.set('已確認管理權限，可以開房。');
-      } else if (confirmed === false) {
-        this.error.set('管理權限未通過。請核對下方的資料庫網址、管理帳號 UID，以及規則是否已發布。');
+      this.ownerCheckError.set('');
+      if (await this.loadOwner(session, user) === false) {
+        this.ownerCheckError.set('管理權限未通過。請核對資料庫網址、管理帳號 UID 及已發布的規則。');
       }
     });
   }
 
-  async openRoom(): Promise<void> {
+  showCreateRoom(): void {
+    this.error.set('');
+    this.createDialog()?.nativeElement.showModal();
+  }
+
+  showRoomList(open: boolean): void {
+    this.libraryOpen.set(false);
+    this.roomListOpen.set(open);
+    afterNextRender({write: () => document.getElementById(open ? 'rooms-title' : 'selected-title')?.focus()}, {injector: this.injector});
+  }
+
+  async openRoom(dialog: HTMLDialogElement): Promise<void> {
     const session = this.session;
     if (!session || !this.owner()) return;
     await this.run('create', async () => {
@@ -185,6 +223,7 @@ export class TeacherComponent {
       const tab = this.tab;
       const scope = this.workspaceScope;
       const mode = this.mode;
+      const questionSetId = this.questionSetChoice || undefined;
       let courseId = this.courseChoice || undefined;
       if (courseId === newCourseChoice) {
         try {
@@ -197,8 +236,9 @@ export class TeacherComponent {
         this.courseChoice = courseId;
         this.newCourseName = '';
       }
-      if (tab.pendingRoom?.title !== title || tab.pendingRoom.mode !== mode || tab.pendingRoom.courseId !== courseId) {
-        tab.pendingRoom = {identity: newRoomIdentity(), title, mode, courseId};
+      if (tab.pendingRoom?.title !== title || tab.pendingRoom.mode !== mode || tab.pendingRoom.courseId !== courseId ||
+          tab.pendingRoom.questionSetId !== questionSetId) {
+        tab.pendingRoom = {identity: newRoomIdentity(), title, mode, courseId, questionSetId};
         saveWorkspaceTab(scope, tab);
       }
       const request = tab.pendingRoom;
@@ -219,7 +259,8 @@ export class TeacherComponent {
       this.title = '';
       this.roomList()?.showRecent();
       const info = this.rooms().find(room => room.id === id)?.info;
-      await this.selectRoom(id, info ?? {title, mode, courseId, createdAt: Date.now()});
+      dialog.close();
+      await this.chooseRoom({id, info: info ?? {title, mode, courseId, createdAt: Date.now()}});
     });
   }
 
@@ -245,20 +286,20 @@ export class TeacherComponent {
     ];
     try {
       const token = await roomToken(session.db, id);
-      const invite = await readInvite(session.db, token);
       if (this.selected() !== room) return;
-      this.inviteExpiresAt.set(invite.expiresAt);
-      const remaining = invite.expiresAt - Date.now();
-      if (remaining <= 0) {
-        this.inviteExpired.set(true);
-        return;
-      }
-      this.inviteTimer = setTimeout(() => this.inviteExpired.set(true), remaining);
       const key = makeRoomKey(settings.firebase, token);
       const route = this.router.createUrlTree(['/join'], {queryParams: {key}});
       const url = new URL(this.location.prepareExternalUrl(this.router.serializeUrl(route)), document.baseURI).href;
-      this.roomKey.set(key);
-      this.inviteUrl.set(url);
+      this.stopRoom.push(watchInvite(session.db, token, invite => {
+        if (this.selected() !== room) return;
+        clearTimeout(this.inviteTimer);
+        this.inviteExpiresAt.set(invite?.expiresAt);
+        const remaining = (invite?.expiresAt ?? 0) - Date.now();
+        this.inviteExpired.set(remaining <= 0);
+        this.roomKey.set(remaining > 0 ? key : '');
+        this.inviteUrl.set(remaining > 0 ? url : '');
+        if (remaining > 0) this.inviteTimer = setTimeout(() => this.inviteExpired.set(true), remaining);
+      }, reportError));
       const qr = await toDataURL(url, {width: 360, margin: 3, errorCorrectionLevel: 'M'});
       if (this.selected() === room) this.qr.set(qr);
     } catch (reason) {
@@ -267,10 +308,8 @@ export class TeacherComponent {
   }
 
   async chooseRoom(room: RoomListEntry): Promise<void> {
+    this.showRoomList(false);
     await this.selectRoom(room.id, room.info);
-    if (this.selected()?.id === room.id && window.matchMedia('(max-width: 740px)').matches) {
-      document.getElementById('selected-title')?.scrollIntoView({block: 'start'});
-    }
   }
 
   async transition(phase: 'active' | 'ended'): Promise<void> {
@@ -278,6 +317,16 @@ export class TeacherComponent {
     const room = this.selected();
     if (!session || !room) return;
     await this.run(phase, () => changePhase(session.db, room.id, phase));
+  }
+
+  async reopenSelectedRoom(): Promise<void> {
+    const session = this.session;
+    const room = this.selected();
+    if (!session || !room || this.state()?.phase !== 'ended') return;
+    await this.run('reopen', async () => {
+      await reopenRoom(session.db, room.id);
+      if (this.selected() === room) this.message.set('房間已續開，原邀請連結已更新有效期限。');
+    });
   }
 
   async confirmDeleteRoom(dialog: HTMLDialogElement): Promise<void> {
@@ -329,8 +378,9 @@ export class TeacherComponent {
     if (!session || !settings || !room || this.state()?.phase !== 'ended') return;
     await this.run('archive', async () => {
       try {
+        const updating = !!this.sheetArchive()?.savedAt;
         await saveRoomSpreadsheet(session.db, this.drive, settings.firebase.projectId, room.id);
-        this.message.set('房間紀錄已儲存為 Google Sheets。');
+        this.message.set(updating ? '續場紀錄已更新至原 Google Sheets。' : '房間紀錄已儲存為 Google Sheets。');
       } catch (reason) {
         if (/permission.denied/i.test(String(reason))) throw new Error('請先發布新版 Firebase 規則，再儲存房間紀錄。');
         throw reason;
@@ -381,11 +431,13 @@ export class TeacherComponent {
           this.title = this.tab.pendingRoom.title;
           this.mode = this.tab.pendingRoom.mode;
           this.courseChoice = this.tab.pendingRoom.courseId ?? '';
+          this.questionSetChoice = this.tab.pendingRoom.questionSetId ?? '';
         }
       }
       this.stopWorkspace = [
         watchConnection(session.db, value => this.connected.set(value)),
         watchCourses(session.db, value => this.courses.set(value), () => this.courses.set({})),
+        watchQuestionSets(session.db, value => this.questionSets.set(value), () => this.questionSets.set({})),
         watchRoomIndex(session.db, values => {
           const rooms = Object.entries(values).map(([id, info]) => ({id, info}));
           rooms.sort((a, b) => b.info.createdAt - a.info.createdAt);
@@ -429,9 +481,13 @@ export class TeacherComponent {
     for (const stop of this.stopWorkspace.splice(0)) stop();
     this.clearRoom();
     this.owner.set(false);
+    this.ownerCheckError.set('');
     this.connected.set(false);
     this.rooms.set([]);
     this.courses.set({});
+    this.questionSets.set({});
+    this.libraryOpen.set(false);
+    this.roomListOpen.set(false);
     this.roomListWorkspace.set(null);
     this.workspaceScope = '';
     this.tab = {};
@@ -439,6 +495,7 @@ export class TeacherComponent {
     this.mode = 'visitor';
     this.courseChoice = '';
     this.newCourseName = '';
+    this.questionSetChoice = '';
   }
 
   private clearDrive(): void {

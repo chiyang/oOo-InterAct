@@ -1,0 +1,190 @@
+<section class="room-activities" aria-label="房間題目">
+  <div class="detail-heading activity-heading">
+    <h3>房間題目</h3>
+    @if (phase() !== 'ended') {
+      <div class="actions">
+        <button type="button" class="button subtle" [disabled]="locked()" (click)="editProgress(progressDialog)">作答設定</button>
+        @if (queue().length < maxSetQuestions) {
+          <button type="button" class="button secondary" [disabled]="locked()" (click)="pickerOpen.set(true); dialogError.set(''); picker.showModal()">從題組帶入</button>
+          <button type="button" class="button subtle" [disabled]="locked()" (click)="showDraft(null, details)">新增題目</button>
+        }
+        @if (phase() === 'active' && queue().length > 1) {
+          <button type="button" class="button primary" [disabled]="locked() || !canPublish()" (click)="editForm(formDialog)">發布多題表單</button>
+        }
+      </div>
+    }
+  </div>
+  @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+  @if (message() && !detail()) { <p class="notice success" role="status">{{ message() }}</p> }
+  <ul class="activity-list room-question-list">
+    @for (row of rows(); track row.id) {
+      <li [class.room-question-issued]="row.published" [class.room-question-live]="row.open">
+        <div class="activity-item-copy">
+          <strong>{{ row.title }}</strong>
+          <small class="question-meta">
+            <span>{{ row.caption }} · {{ row.status }}</span>
+            @if (row.reopened) { <span class="question-event">重新開放</span> }
+            @if (row.reissued) { <span class="question-event">重新發布</span> }
+          </small>
+        </div>
+        <div class="actions">
+          <button type="button" class="button subtle" [disabled]="pending()"
+            (click)="row.published ? showRound(row.id, details) : showDraft(row.id, details)">查看</button>
+          @if (row.open) {
+            <button type="button" class="button secondary" [disabled]="locked()" (click)="close()">停止作答</button>
+          } @else if (!row.published && phase() === 'active') {
+            <button type="button" class="button secondary" [disabled]="locked() || !canPublish()" (click)="publish(row.id)">發布</button>
+          }
+        </div>
+      </li>
+    } @empty {
+      <li class="muted">房間還沒有題目。</li>
+    }
+  </ul>
+
+  <dialog #details class="activity-dialog activity-detail-dialog" aria-label="題目詳情" (close)="closeDetails()">
+    <div class="detail-heading picker-heading">
+      <h2>{{ detail() === 'round' && displayed()?.form ? '表單詳情' : '題目詳情' }}</h2>
+      <button type="button" class="button subtle" (click)="details.close()">關閉</button>
+    </div>
+    @if (dialogError()) { <p class="notice error" role="alert">{{ dialogError() }}</p> }
+    @if (message() && detail()) { <p class="notice success" role="status">{{ message() }}</p> }
+    @if (detail() === 'draft') {
+      @if (editing()) {
+        <class-pulse-question-editor [questionId]="draftId() ?? ''" [question]="selectedDraft()?.question" [busy]="locked()"
+          (saved)="save($event, details)" (cancelled)="draftId() ? editing.set(false) : details.close()" />
+      } @else if (selectedDraft(); as draft) {
+        <p class="muted">{{ labels[draft.question.kind] }} · {{ draft.question.seconds ? draft.question.seconds + ' 秒' : '不限時' }}</p>
+        <h3 class="activity-prompt draft-title">{{ draft.question.prompt }}</h3>
+        @if (draft.question.image; as image) { <img class="activity-image" [src]="image" alt="題目附圖"> }
+        @if (draftOptions().length) {
+          <ul class="activity-counts">
+            @for (option of draftOptions(); track option[0]) {
+              <li><span>{{ option[1] }}</span>@if (draft.question.correct === option[0]) { <strong>正解 · {{ draft.question.points }} 分</strong> }</li>
+            }
+          </ul>
+        }
+        @if (phase() !== 'ended' && draftId(); as id) {
+          <div class="actions activity-toolbar">
+            @if (phase() === 'active') {
+              <button type="button" class="button primary" [disabled]="locked() || !canPublish()" (click)="publish(id, details)">發布此題</button>
+            }
+            <button type="button" class="button secondary" [disabled]="locked()" (click)="editing.set(true)">編輯</button>
+            <button type="button" class="button subtle" [disabled]="locked() || queue()[0]?.id === id" (click)="move(id, -1)">上移</button>
+            <button type="button" class="button subtle" [disabled]="locked() || queue().at(-1)?.id === id" (click)="move(id, 1)">下移</button>
+            @if (confirmingRemoval()) {
+              <button type="button" class="button danger" [disabled]="locked()" (click)="remove(id, details)">確認移除</button>
+              <button type="button" class="button subtle" (click)="confirmingRemoval.set(false)">取消</button>
+            } @else {
+              <button type="button" class="button subtle" [disabled]="locked()" (click)="confirmingRemoval.set(true)">移除</button>
+            }
+          </div>
+        }
+      }
+    } @else if (displayed(); as activity) {
+      <div class="detail-heading activity-heading">
+        <div>
+          <p class="muted">{{ displayedId() === currentId() ? '目前輪次' : '歷史輪次' }} · {{ submissionCount() }} 份{{ activity.form ? '表單' : '回覆' }}</p>
+          <h3 class="activity-prompt draft-title">{{ activity.form?.title ?? activity.question?.prompt }}</h3>
+          @if (activity.form) { <p class="muted">{{ displayedQuestions().length }} 題</p> }
+          @if (activity.resumedAt) { <p class="muted">重新開放 {{ activity.resumedAt | date:'M/d HH:mm' }}</p> }
+          @if (reissueSource(); as source) {
+            <p class="muted">重新發布自「{{ source.form?.title ?? source.question?.prompt }}」（{{ source.openedAt | date:'M/d HH:mm' }}）</p>
+          }
+        </div>
+        @if (displayedId() === currentId() && !activity.closedAt) {
+          <button type="button" class="button secondary" [disabled]="locked()" (click)="close()">停止作答</button>
+        }
+      </div>
+      @for (question of displayedQuestions(); track question.id; let index = $index) {
+        <div class="host-question">
+          @if (activity.form) {
+            <div class="detail-heading">
+              <h4 class="activity-prompt">{{ index + 1 }}. {{ question.question.prompt }}</h4>
+              @if (activity.closedAt && phase() === 'active' && displayedId(); as id) {
+                <button type="button" class="button subtle" [disabled]="locked() || !canPublish()" (click)="repeat(id, question.id)">重發此題</button>
+              }
+            </div>
+          }
+          @if (question.question.image; as image) { <img class="activity-image" [src]="image" alt="題目附圖"> }
+          <class-pulse-activity-results [question]="question.question" [result]="question.result" />
+          @if (question.lines.length) {
+            <details class="activity-replies">
+              <summary>個別回覆</summary>
+              <ul class="activity-list">
+                @for (reply of question.lines; track reply.id) {
+                  <li><strong>{{ reply.name }}</strong><span>{{ reply.value }}</span>
+                    @if (reply.score !== undefined) { <span>{{ reply.score }} 分</span> }
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+        </div>
+      }
+      @if (activity.closedAt) {
+        <div class="actions activity-toolbar">
+          @if (hasQuiz()) {
+            <label class="activity-check"><input type="checkbox" [(ngModel)]="revealAnswer">一併公布正解與個人得分</label>
+          }
+          <button type="button" class="button secondary" [disabled]="locked()" (click)="release()">{{ activity.result || activity.formResult ? '更新公布內容' : '公布結果' }}</button>
+        </div>
+        @if (phase() === 'active' && displayedId(); as id) {
+          <div class="actions activity-toolbar">
+            <button type="button" class="button secondary" [disabled]="locked() || !canPublish()" (click)="resume(id)">重新開放 · 保留回覆</button>
+            <button type="button" class="button secondary" [disabled]="locked() || !canPublish()" (click)="repeat(id)">重新發布 · 重新作答</button>
+          </div>
+        }
+      }
+    }
+  </dialog>
+
+  <dialog #progressDialog class="activity-dialog" aria-labelledby="response-settings-title">
+    <h2 id="response-settings-title">作答設定</h2>
+    @if (dialogError()) { <p class="notice error" role="alert">{{ dialogError() }}</p> }
+    <form class="activity-editor" (ngSubmit)="saveProgress(progressDialog)">
+      <label class="activity-check"><input type="checkbox" name="showProgress" [(ngModel)]="showProgress">在題目上顯示即時作答進度</label>
+      @if (showProgress) {
+        <p class="muted">參與者和投影會看到目前已提交的人數比例，選擇題也會顯示各選項的票數和比例。</p>
+      }
+      <div class="actions">
+        <button type="submit" class="button primary" [disabled]="locked()">儲存</button>
+        <button type="button" class="button subtle" (click)="progressDialog.close()">取消</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog #picker class="activity-dialog" aria-label="從題組帶入" (close)="pickerOpen.set(false)">
+    @if (pickerOpen()) {
+      @if (dialogError()) { <p class="notice error" role="alert">{{ dialogError() }}</p> }
+      <class-pulse-question-picker [database]="database()" source="set" [limit]="maxSetQuestions - queue().length"
+        [busy]="locked()" (picked)="addFromSet($event, picker)" (cancelled)="picker.close()" />
+    }
+  </dialog>
+
+  <dialog #formDialog class="activity-dialog" aria-label="發布多題表單">
+    <div class="detail-heading picker-heading"><h2>發布多題表單</h2></div>
+    @if (dialogError()) { <p class="notice error" role="alert">{{ dialogError() }}</p> }
+    <form class="activity-editor" (ngSubmit)="publishForm(formDialog)">
+      <div class="library-tools">
+        <label>表單名稱<input name="formTitle" [(ngModel)]="formTitle" maxlength="100" required></label>
+        <label>整份作答秒數（0 為不限時）<input type="number" name="formSeconds" [(ngModel)]="formSeconds" min="0" max="3600" step="1" required></label>
+      </div>
+      <ul class="picker-questions">
+        @for (item of queue(); track item.id) {
+          <li>
+            <label class="picker-question">
+              <input type="checkbox" [checked]="formSelection().includes(item.id)" [disabled]="locked()" (change)="toggleForForm(item.id)">
+              <span><strong>{{ item.question.prompt }}</strong><small>{{ labels[item.question.kind] }}</small></span>
+            </label>
+          </li>
+        }
+      </ul>
+      <div class="actions picker-footer">
+        <span class="muted">已選 {{ formSelection().length }} 題</span>
+        <button type="submit" class="button primary" [disabled]="locked() || !canPublish() || formSelection().length < 2 || !formTitle.trim()">發布表單</button>
+        <button type="button" class="button subtle" [disabled]="pending()" (click)="formDialog.close()">取消</button>
+      </div>
+    </form>
+  </dialog>
+</section>

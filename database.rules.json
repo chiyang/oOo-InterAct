@@ -6,6 +6,78 @@
       "ownerUid": {
         ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && data.val() === auth.uid"
       },
+      "activityBank": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid",
+        "categories": {
+          "$category": {
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && $category.matches(/^[a-f0-9]{32}$/) && newData.exists()",
+            ".validate": "newData.hasChildren(['name'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "questions": {
+          "$question": {
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && $question.matches(/^[a-f0-9]{32}$/) && newData.exists()",
+            ".validate": "newData.hasChildren(['kind','prompt','seconds','categoryId']) && ((newData.child('kind').val() === 'poll' || newData.child('kind').val() === 'quiz') ? newData.child('options').hasChildren(['a', 'b']) : !newData.child('options').exists()) && ((newData.child('kind').val() === 'quiz') ? newData.hasChildren(['correct', 'points']) : (!newData.child('correct').exists() && !newData.child('points').exists()))",
+            "kind": {
+              ".validate": "newData.val() === 'poll' || newData.val() === 'quiz' || newData.val() === 'checkin' || newData.val() === 'qa'"
+            },
+            "prompt": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
+            },
+            "seconds": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 3600"
+            },
+            "options": {
+              ".validate": "newData.hasChildren(['a', 'b'])",
+              "$choice": {
+                ".validate": "$choice.matches(/^[a-h]$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 180"
+              }
+            },
+            "image": {
+              ".validate": "newData.isString() && newData.val().length <= 131100 && newData.val().matches(/^data:image\\/(png|jpeg|webp);base64,[A-Za-z0-9+\\/]+=*$/)"
+            },
+            "categoryId": {
+              ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && root.child('classPulse/activityBank/categories').child(newData.val()).exists()"
+            },
+            "correct": {
+              ".validate": "newData.isString() && newData.val().matches(/^[a-h]$/) && newData.parent().child('options').child(newData.val()).exists()"
+            },
+            "points": {
+              ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 100"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "sets": {
+          "$set": {
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && $set.matches(/^[a-f0-9]{32}$/)",
+            ".validate": "newData.hasChildren(['name', 'questionIds'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
+            },
+            "questionIds": {
+              ".validate": "newData.hasChild('0')",
+              "$index": {
+                ".validate": "$index.matches(/^([0-9]|[1-5][0-9])$/) && newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && root.child('classPulse/activityBank/questions').child(newData.val()).exists()"
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      },
       "courses": {
         ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse').child('ownerUid').val() === auth.uid",
         "$course": {
@@ -68,7 +140,8 @@
             ".validate": "newData.val() === 'visitor' || newData.val() === 'google'"
           },
           "expiresAt": {
-            ".validate": "newData.isNumber() && newData.val() > now && newData.val() <= now + 172800000"
+            ".validate": "newData.isNumber() && newData.val() > now && newData.val() <= now + 172800000",
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && data.exists() && newData.exists() && root.child('classPulse').child('rooms').child(data.parent().child('roomId').val()).child('token').val() === $token && root.child('classPulse').child('rooms').child(data.parent().child('roomId').val()).child('state/phase').val() === 'ended' && newData.parent().parent().parent().child('rooms').child(data.parent().child('roomId').val()).child('state/phase').val() === 'active' && newData.parent().parent().parent().child('rooms').child(data.parent().child('roomId').val()).child('state/resumedAt').val() === now"
           },
           "$other": {
             ".validate": false
@@ -104,8 +177,8 @@
           },
           "state": {
             ".read": "(auth != null && root.child('classPulse').child('rooms').child($room).child('members').child(auth.uid).exists())",
-            ".write": "(auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse').child('ownerUid').val() === auth.uid) && newData.exists() && ((data.child('phase').val() === 'waiting' && newData.child('phase').val() === 'active') || ((data.child('phase').val() === 'waiting' || data.child('phase').val() === 'active') && newData.child('phase').val() === 'ended'))",
-            ".validate": "(!data.exists() && newData.child('phase').val() === 'waiting' && !newData.child('startedAt').exists() && !newData.child('endedAt').exists()) || (data.exists() && newData.child('phase').val() === 'active' && newData.child('startedAt').val() === now && !newData.child('endedAt').exists()) || (data.exists() && newData.child('phase').val() === 'ended' && newData.child('endedAt').val() === now && newData.child('startedAt').val() === data.child('startedAt').val())",
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && newData.exists() && ((data.child('phase').val() === 'waiting' && newData.child('phase').val() === 'active') || ((data.child('phase').val() === 'waiting' || data.child('phase').val() === 'active') && newData.child('phase').val() === 'ended') || (data.child('phase').val() === 'ended' && newData.child('phase').val() === 'active' && (!root.child('classPulse').child('rooms').child($room).child('sheetArchive/lease').exists() || root.child('classPulse').child('rooms').child($room).child('sheetArchive/lease').child('startedAt').val() <= now - 120000)))",
+            ".validate": "(!data.exists() && newData.child('phase').val() === 'waiting' && !newData.child('startedAt').exists() && !newData.child('resumedAt').exists() && !newData.child('endedAt').exists()) || (data.child('phase').val() === 'waiting' && newData.child('phase').val() === 'active' && newData.child('startedAt').val() === now && !newData.child('resumedAt').exists() && !newData.child('endedAt').exists()) || ((data.child('phase').val() === 'waiting' || data.child('phase').val() === 'active') && newData.child('phase').val() === 'ended' && newData.child('endedAt').val() === now && newData.child('startedAt').val() === data.child('startedAt').val() && newData.child('resumedAt').val() === data.child('resumedAt').val()) || (data.child('phase').val() === 'ended' && newData.child('phase').val() === 'active' && (!root.child('classPulse').child('rooms').child($room).child('sheetArchive/lease').exists() || root.child('classPulse').child('rooms').child($room).child('sheetArchive/lease').child('startedAt').val() <= now - 120000) && !newData.child('endedAt').exists() && newData.child('resumedAt').val() === now && now > data.child('endedAt').val() && newData.child('startedAt').val() === (data.hasChild('startedAt') ? data.child('startedAt').val() : now) && newData.parent().parent().parent().child('invites').child(root.child('classPulse').child('rooms').child($room).child('token').val()).child('expiresAt').val() > now && newData.parent().parent().parent().child('invites').child(root.child('classPulse').child('rooms').child($room).child('token').val()).child('expiresAt').val() !== root.child('classPulse').child('invites').child(root.child('classPulse').child('rooms').child($room).child('token').val()).child('expiresAt').val() && (!root.child('classPulse').child('rooms').child($room).child('currentActivityId').exists() || newData.parent().child('published').child(root.child('classPulse').child('rooms').child($room).child('currentActivityId').val()).child('closedAt').isNumber()))",
             "phase": {
               ".validate": "newData.val() === 'waiting' || newData.val() === 'active' || newData.val() === 'ended'"
             },
@@ -113,6 +186,9 @@
               ".validate": "newData.isNumber()"
             },
             "endedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "resumedAt": {
               ".validate": "newData.isNumber()"
             },
             "$other": {
@@ -123,7 +199,7 @@
             "$uid": {
               ".read": "auth != null && auth.uid === $uid",
               ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.exists() && (root.child('classPulse').child('rooms').child($room).child('state').child('phase').val() === 'waiting' || root.child('classPulse').child('rooms').child($room).child('state').child('phase').val() === 'active') && newData.child('invite').isString() && newData.child('invite').val() === root.child('classPulse').child('rooms').child($room).child('token').val() && root.child('classPulse').child('invites').child(newData.child('invite').val()).child('roomId').val() === $room && root.child('classPulse').child('invites').child(newData.child('invite').val()).child('expiresAt').val() > now && ((root.child('classPulse').child('rooms').child($room).child('info').child('mode').val() === 'visitor' && auth.token.firebase.sign_in_provider === 'anonymous' && !newData.child('email').exists()) || (root.child('classPulse').child('rooms').child($room).child('info').child('mode').val() === 'google' && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && newData.child('email').isString() && newData.child('email').val() === auth.token.email))",
-              ".validate": "newData.hasChildren(['label', 'joinedAt', 'invite'])",
+              ".validate": "newData.hasChildren(['label', 'joinedAt', 'invite']) && newData.child('progressCounted').val() === true && newData.parent().parent().child('memberCount').val() === (root.child('classPulse/rooms').child($room).child('memberCount').exists() ? root.child('classPulse/rooms').child($room).child('memberCount').val() : 0) + 1",
               "label": {
                 ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
               },
@@ -136,10 +212,18 @@
               "email": {
                 ".validate": "newData.isString() && newData.val().length <= 320"
               },
+              "progressCounted": {
+                ".validate": "newData.val() === true"
+              },
               "$other": {
                 ".validate": false
               }
             }
+          },
+          "memberCount": {
+            ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid || (auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists() && root.child('classPulse/rooms').child($room).child('progressMemberBaseline').isNumber() && (root.child('classPulse/rooms').child($room).child('state/phase').val() === 'waiting' || root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active'))",
+            ".write": "auth != null && (root.child('classPulse/rooms').child($room).child('state/phase').val() === 'waiting' || root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active') && !root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists() && newData.exists() && newData.parent().child('members').child(auth.uid).child('progressCounted').val() === true",
+            ".validate": "(root.child('classPulse/rooms').child($room).child('state/phase').val() === 'waiting' || root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active') && newData.isNumber() && newData.val() === (root.child('classPulse/rooms').child($room).child('memberCount').exists() ? root.child('classPulse/rooms').child($room).child('memberCount').val() : 0) + 1"
           },
           "presence": {
             "$uid": {
@@ -149,19 +233,324 @@
               }
             }
           },
+          "drafts": {
+            ".validate": "newData.hasChildren()",
+            "$activity": {
+              ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && $activity.matches(/^[a-f0-9]{32}$/) && (root.child('classPulse/rooms').child($room).child('state/phase').val() === 'waiting' || root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active') && !root.child('classPulse/rooms').child($room).child('published').child($activity).exists() && !root.child('classPulse/rooms').child($room).child('formAssignments').child($activity).exists()",
+              ".validate": "newData.hasChildren(['order', 'question']) && $activity.matches(/^[a-f0-9]{32}$/)",
+              "order": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 10000"
+              },
+              "question": {
+                ".validate": "newData.hasChildren(['kind','prompt','seconds']) && ((newData.child('kind').val() === 'poll' || newData.child('kind').val() === 'quiz') ? newData.child('options').hasChildren(['a', 'b']) : !newData.child('options').exists()) && ((newData.child('kind').val() === 'quiz') ? newData.hasChildren(['correct', 'points']) : (!newData.child('correct').exists() && !newData.child('points').exists()))",
+                "kind": {
+                  ".validate": "newData.val() === 'poll' || newData.val() === 'quiz' || newData.val() === 'checkin' || newData.val() === 'qa'"
+                },
+                "prompt": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
+                },
+                "seconds": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 3600"
+                },
+                "options": {
+                  ".validate": "newData.hasChildren(['a', 'b'])",
+                  "$choice": {
+                    ".validate": "$choice.matches(/^[a-h]$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 180"
+                  }
+                },
+                "image": {
+                  ".validate": "newData.isString() && newData.val().length <= 131100 && newData.val().matches(/^data:image\\/(png|jpeg|webp);base64,[A-Za-z0-9+\\/]+=*$/)"
+                },
+                "correct": {
+                  ".validate": "newData.isString() && newData.val().matches(/^[a-h]$/) && newData.parent().child('options').child(newData.val()).exists()"
+                },
+                "points": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 100"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "formAssignments": {
+            ".validate": "newData.hasChildren()",
+            "$draft": {
+              ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && !data.exists() && newData.isString()",
+              ".validate": "root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && $draft.matches(/^[a-f0-9]{32}$/) && newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && !root.child('classPulse/rooms').child($room).child('published').child($draft).exists() && !root.child('classPulse/rooms').child($room).child('published').child(newData.val()).exists() && newData.parent().parent().child('currentActivityId').val() === newData.val() && newData.parent().parent().child('published').child(newData.val()).child('form/questions').hasChild($draft)"
+            }
+          },
+          "currentActivityId": {
+            ".read": "auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists()",
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && (!root.child('classPulse/rooms').child($room).child('currentActivityId').exists() || root.child('classPulse/rooms').child($room).child('published').child(root.child('classPulse/rooms').child($room).child('currentActivityId').val()).hasChild('closedAt')) && newData.parent().child('published').child(newData.val()).exists() && (!root.child('classPulse/rooms').child($room).child('published').child(newData.val()).exists() || (root.child('classPulse/rooms').child($room).child('published').child(newData.val()).hasChild('closedAt') && newData.parent().child('published').child(newData.val()).child('resumedAt').val() === now && !newData.parent().child('published').child(newData.val()).hasChild('closedAt')))",
+            ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && newData.parent().child('published').child(newData.val()).exists()"
+          },
+          "progressMemberBaseline": {
+            ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid || (auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists())",
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && root.child('classPulse/rooms').child($room).child('state').exists()",
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000"
+          },
+          "responseCounts": {
+            ".validate": "newData.hasChildren()",
+            "$activity": {
+              ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid || (auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists() && root.child('classPulse/rooms').child($room).child('progressMemberBaseline').isNumber() && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && root.child('classPulse/rooms').child($room).child('currentActivityId').val() === $activity && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('trackResponses') && !root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && ((root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) === 0 || now < (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('openedAt').val()) + (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) * 1000))",
+              ".write": "auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists() && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && root.child('classPulse/rooms').child($room).child('currentActivityId').val() === $activity && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('trackResponses') && !root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && ((root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) === 0 || now < (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('openedAt').val()) + (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) * 1000) && !root.child('classPulse/rooms').child($room).child('replies').child($activity).child(auth.uid).exists() && newData.exists() && newData.parent().parent().child('replies').child($activity).child(auth.uid).exists()",
+              ".validate": "root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && root.child('classPulse/rooms').child($room).child('currentActivityId').val() === $activity && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('trackResponses') && !root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && ((root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) === 0 || now < (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('openedAt').val()) + (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) * 1000) && newData.isNumber() && newData.val() === (root.child('classPulse/rooms').child($room).child('responseCounts').child($activity).exists() ? root.child('classPulse/rooms').child($room).child('responseCounts').child($activity).val() : 0) + 1"
+            }
+          },
+          "optionCounts": {
+            "$activity": {
+              ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid || (auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists() && root.child('classPulse/rooms').child($room).child('progressMemberBaseline').isNumber() && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && root.child('classPulse/rooms').child($room).child('currentActivityId').val() === $activity && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('trackOptions') && !root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && ((root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) === 0 || now < (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('openedAt').val()) + (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) * 1000))",
+              "$question": {
+                "$option": {
+                  ".write": "auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists() && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && root.child('classPulse/rooms').child($room).child('currentActivityId').val() === $activity && newData.exists()",
+                  ".validate": "root.child('classPulse/rooms').child($room).child('published').child($activity).child('trackOptions').val() === true && (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/questions').child($question).child('question/options').hasChild($option) : $question === $activity && root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/options').hasChild($option)) && newData.isNumber() && newData.val() >= 0 && (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? newData.parent().parent().parent().parent().child('replies').child($activity).child(auth.uid).child('answers').child($question).child('value').val() : newData.parent().parent().parent().parent().child('replies').child($activity).child(auth.uid).child('value').val()) !== (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('replies').child($activity).child(auth.uid).child('answers').child($question).child('value').val() : root.child('classPulse/rooms').child($room).child('replies').child($activity).child(auth.uid).child('value').val()) && ((root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? newData.parent().parent().parent().parent().child('replies').child($activity).child(auth.uid).child('answers').child($question).child('value').val() : newData.parent().parent().parent().parent().child('replies').child($activity).child(auth.uid).child('value').val()) === $option || (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('replies').child($activity).child(auth.uid).child('answers').child($question).child('value').val() : root.child('classPulse/rooms').child($room).child('replies').child($activity).child(auth.uid).child('value').val()) === $option) && newData.val() === (data.exists() ? data.val() : 0) + ((root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? newData.parent().parent().parent().parent().child('replies').child($activity).child(auth.uid).child('answers').child($question).child('value').val() : newData.parent().parent().parent().parent().child('replies').child($activity).child(auth.uid).child('value').val()) === $option ? 1 : -1)"
+                }
+              }
+            }
+          },
+          "published": {
+            ".validate": "newData.hasChildren()",
+            "$activity": {
+              ".read": "auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists()",
+              ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && $activity.matches(/^[a-f0-9]{32}$/) && !data.exists() && newData.exists() && newData.parent().parent().child('currentActivityId').val() === $activity",
+              ".validate": "newData.hasChild('openedAt') && newData.hasChild('question') !== newData.hasChild('form') && (data.exists() || (root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && !newData.hasChild('closedAt') && !newData.hasChild('resumedAt') && !newData.hasChild('result') && !newData.hasChild('formResult') && (!newData.hasChild('question') || !root.child('classPulse/rooms').child($room).child('formAssignments').hasChild($activity))))",
+              "question": {
+                ".validate": "newData.hasChildren(['kind','prompt','seconds']) && ((newData.child('kind').val() === 'poll' || newData.child('kind').val() === 'quiz') ? newData.child('options').hasChildren(['a', 'b']) : !newData.child('options').exists()) && newData.child('prompt').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('prompt').val() && newData.child('kind').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('kind').val() && newData.child('seconds').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('seconds').val() && newData.child('image').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('image').val() && newData.child('options/a').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('options/a').val() && newData.child('options/b').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('options/b').val() && newData.child('options/c').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('options/c').val() && newData.child('options/d').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('options/d').val() && newData.child('options/e').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('options/e').val() && newData.child('options/f').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('options/f').val() && newData.child('options/g').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('options/g').val() && newData.child('options/h').val() === newData.parent().parent().parent().child('drafts').child($activity).child('question').child('options/h').val()",
+                "kind": {
+                  ".validate": "newData.val() === 'poll' || newData.val() === 'quiz' || newData.val() === 'checkin' || newData.val() === 'qa'"
+                },
+                "prompt": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
+                },
+                "seconds": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 3600"
+                },
+                "options": {
+                  ".validate": "newData.hasChildren(['a', 'b'])",
+                  "$choice": {
+                    ".validate": "$choice.matches(/^[a-h]$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 180"
+                  }
+                },
+                "image": {
+                  ".validate": "newData.isString() && newData.val().length <= 131100 && newData.val().matches(/^data:image\\/(png|jpeg|webp);base64,[A-Za-z0-9+\\/]+=*$/)"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "openedAt": {
+                ".validate": "newData.isNumber() && (newData.val() === data.val() || newData.val() === now)"
+              },
+              "closedAt": {
+                ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && ((root.child('classPulse/rooms').child($room).child('currentActivityId').val() === $activity && root.child('classPulse/rooms').child($room).child('published').child($activity).exists() && !data.exists() && (newData.val() === now || (root.child('classPulse').child('rooms').child($room).child('state/phase').val() === 'ended' && newData.parent().parent().parent().child('state/phase').val() === 'active' && newData.parent().parent().parent().child('state/resumedAt').val() === now && newData.val() === root.child('classPulse').child('rooms').child($room).child('state/endedAt').val()))) || (!newData.exists() && (root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && (!root.child('classPulse/rooms').child($room).child('currentActivityId').exists() || root.child('classPulse/rooms').child($room).child('published').child(root.child('classPulse/rooms').child($room).child('currentActivityId').val()).hasChild('closedAt')) && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && newData.parent().parent().parent().child('currentActivityId').val() === $activity && newData.parent().child('resumedAt').val() === now && newData.parent().child('resumedAt').val() >= root.child('classPulse/rooms').child($room).child('published').child($activity).child('closedAt').val() && !newData.parent().hasChild('closedAt') && !newData.parent().hasChild('result') && !newData.parent().hasChild('formResult'))))",
+                ".validate": "newData.isNumber() && newData.val() >= (newData.parent().hasChild('resumedAt') ? newData.parent().child('resumedAt').val() : newData.parent().child('openedAt').val())"
+              },
+              "result": {
+                ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && ((newData.exists() && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChildren(['closedAt', 'question']) && newData.parent().hasChild('closedAt') && newData.child('basedOnClose').val() === newData.parent().child('closedAt').val()) || (!newData.exists() && (root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && (!root.child('classPulse/rooms').child($room).child('currentActivityId').exists() || root.child('classPulse/rooms').child($room).child('published').child(root.child('classPulse/rooms').child($room).child('currentActivityId').val()).hasChild('closedAt')) && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && newData.parent().parent().parent().child('currentActivityId').val() === $activity && newData.parent().child('resumedAt').val() === now && newData.parent().child('resumedAt').val() >= root.child('classPulse/rooms').child($room).child('published').child($activity).child('closedAt').val() && !newData.parent().hasChild('closedAt') && !newData.parent().hasChild('result') && !newData.parent().hasChild('formResult'))))",
+                ".validate": "newData.hasChild('total') && newData.hasChild('correct') === newData.hasChild('points')",
+                "total": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000"
+                },
+                "audience": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000 && newData.val() >= newData.parent().child('total').val()"
+                },
+                "counts": {
+                  ".validate": "newData.hasChildren()",
+                  "$choice": {
+                    ".validate": "$choice.matches(/^[a-h]$/) && newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000 && root.child('classPulse/rooms').child($room).child('published').child($activity).child('question').child('options').hasChild($choice) && newData.val() <= newData.parent().parent().child('total').val()"
+                  }
+                },
+                "correct": {
+                  ".validate": "newData.isString() && newData.val() === root.child('classPulse/rooms').child($room).child('drafts').child($activity).child('question').child('correct').val()"
+                },
+                "points": {
+                  ".validate": "newData.isNumber() && newData.val() === root.child('classPulse/rooms').child($room).child('drafts').child($activity).child('question').child('points').val()"
+                },
+                "basedOnClose": {
+                  ".validate": "newData.isNumber() && newData.val() === newData.parent().parent().child('closedAt').val()"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "form": {
+                ".validate": "newData.hasChildren(['title', 'seconds', 'questions'])",
+                "title": {
+                  ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
+                },
+                "seconds": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 3600"
+                },
+                "questions": {
+                  ".validate": "newData.hasChildren()",
+                  "$draft": {
+                    ".validate": "$draft.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['order', 'question']) && !root.child('classPulse/rooms').child($room).child('published').hasChild($draft) && newData.parent().parent().parent().parent().parent().child('formAssignments').child($draft).val() === $activity",
+                    "order": {
+                      ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 59"
+                    },
+                    "question": {
+                      ".validate": "newData.hasChildren(['kind','prompt','seconds']) && ((newData.child('kind').val() === 'poll' || newData.child('kind').val() === 'quiz') ? newData.child('options').hasChildren(['a', 'b']) : !newData.child('options').exists()) && newData.child('prompt').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('prompt').val() && newData.child('kind').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('kind').val() && newData.child('seconds').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('seconds').val() && newData.child('image').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('image').val() && newData.child('options/a').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('options/a').val() && newData.child('options/b').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('options/b').val() && newData.child('options/c').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('options/c').val() && newData.child('options/d').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('options/d').val() && newData.child('options/e').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('options/e').val() && newData.child('options/f').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('options/f').val() && newData.child('options/g').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('options/g').val() && newData.child('options/h').val() === newData.parent().parent().parent().parent().parent().parent().child('drafts').child($draft).child('question').child('options/h').val()",
+                      "kind": {
+                        ".validate": "newData.val() === 'poll' || newData.val() === 'quiz' || newData.val() === 'checkin' || newData.val() === 'qa'"
+                      },
+                      "prompt": {
+                        ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1000"
+                      },
+                      "seconds": {
+                        ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 3600"
+                      },
+                      "options": {
+                        ".validate": "newData.hasChildren(['a', 'b'])",
+                        "$choice": {
+                          ".validate": "$choice.matches(/^[a-h]$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 180"
+                        }
+                      },
+                      "image": {
+                        ".validate": "newData.isString() && newData.val().length <= 131100 && newData.val().matches(/^data:image\\/(png|jpeg|webp);base64,[A-Za-z0-9+\\/]+=*$/)"
+                      },
+                      "$other": {
+                        ".validate": false
+                      }
+                    },
+                    "$other": {
+                      ".validate": false
+                    }
+                  }
+                },
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "resumedAt": {
+                ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && (root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && (!root.child('classPulse/rooms').child($room).child('currentActivityId').exists() || root.child('classPulse/rooms').child($room).child('published').child(root.child('classPulse/rooms').child($room).child('currentActivityId').val()).hasChild('closedAt')) && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && newData.parent().parent().parent().child('currentActivityId').val() === $activity && newData.parent().child('resumedAt').val() === now && newData.parent().child('resumedAt').val() >= root.child('classPulse/rooms').child($room).child('published').child($activity).child('closedAt').val() && !newData.parent().hasChild('closedAt') && !newData.parent().hasChild('result') && !newData.parent().hasChild('formResult'))",
+                ".validate": "newData.isNumber() && (newData.val() === data.val() || newData.val() === now)"
+              },
+              "formResult": {
+                ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && ((newData.exists() && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChildren(['closedAt', 'form']) && newData.parent().hasChild('closedAt') && newData.child('basedOnClose').val() === newData.parent().child('closedAt').val()) || (!newData.exists() && (root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && (!root.child('classPulse/rooms').child($room).child('currentActivityId').exists() || root.child('classPulse/rooms').child($room).child('published').child(root.child('classPulse/rooms').child($room).child('currentActivityId').val()).hasChild('closedAt')) && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && newData.parent().parent().parent().child('currentActivityId').val() === $activity && newData.parent().child('resumedAt').val() === now && newData.parent().child('resumedAt').val() >= root.child('classPulse/rooms').child($room).child('published').child($activity).child('closedAt').val() && !newData.parent().hasChild('closedAt') && !newData.parent().hasChild('result') && !newData.parent().hasChild('formResult'))))",
+                ".validate": "newData.hasChildren(['total', 'questions'])",
+                "total": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000"
+                },
+                "questions": {
+                  ".validate": "newData.hasChildren()",
+                  "$draft": {
+                    ".validate": "root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('questions').child($draft).child('question').exists() && newData.hasChild('total') && newData.hasChild('correct') === newData.hasChild('points') && newData.child('audience').val() === newData.parent().parent().child('total').val()",
+                    "total": {
+                      ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000"
+                    },
+                    "audience": {
+                      ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000 && newData.val() >= newData.parent().child('total').val()"
+                    },
+                    "counts": {
+                      ".validate": "newData.hasChildren()",
+                      "$choice": {
+                        ".validate": "$choice.matches(/^[a-h]$/) && newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 1000000 && root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('questions').child($draft).child('question').child('options').hasChild($choice) && newData.val() <= newData.parent().parent().child('total').val()"
+                      }
+                    },
+                    "correct": {
+                      ".validate": "newData.isString() && newData.val() === root.child('classPulse/rooms').child($room).child('drafts').child($draft).child('question').child('correct').val()"
+                    },
+                    "points": {
+                      ".validate": "newData.isNumber() && newData.val() === root.child('classPulse/rooms').child($room).child('drafts').child($draft).child('question').child('points').val()"
+                    },
+                    "$other": {
+                      ".validate": false
+                    }
+                  }
+                },
+                "basedOnClose": {
+                  ".validate": "newData.isNumber() && newData.val() === newData.parent().parent().child('closedAt').val()"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "trackOptions": {
+                ".validate": "newData.val() === true"
+              },
+              "trackResponses": {
+                ".validate": "newData.val() === true"
+              },
+              "reissuedFrom": {
+                ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/) && root.child('classPulse/rooms').child($room).child('published').child(newData.val()).hasChild('closedAt')"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "replies": {
+            ".validate": "newData.hasChildren()",
+            "$activity": {
+              "$uid": {
+                ".read": "auth != null && auth.uid === $uid && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists()",
+                ".write": "auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists() && auth.uid === $uid && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && root.child('classPulse/rooms').child($room).child('currentActivityId').val() === $activity && root.child('classPulse/rooms').child($room).child('published').child($activity).exists() && !root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && ((root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) === 0 || now < (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('openedAt').val()) + (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) * 1000) && newData.exists() && newData.child('receivedAt').val() === now && (!data.exists() || (!root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') && data.child('receivedAt').val() >= (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('openedAt').val())))",
+                ".validate": "auth != null && auth.uid === $uid && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && newData.hasChild('receivedAt') && (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? (newData.child('answers').hasChildren() && !newData.hasChild('value')) : (newData.hasChild('value') && !newData.hasChild('answers'))) && (data.exists() || !root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('trackResponses') || newData.parent().parent().parent().child('responseCounts').child($activity).val() === (root.child('classPulse/rooms').child($room).child('responseCounts').child($activity).exists() ? root.child('classPulse/rooms').child($room).child('responseCounts').child($activity).val() : 0) + 1)",
+                "value": {
+                  ".validate": "newData.isString() && ((root.child('classPulse/rooms').child($room).child('published').child($activity).child('question').hasChild('options') && newData.val().matches(/^[a-h]$/) && root.child('classPulse/rooms').child($room).child('published').child($activity).child('question').child('options').hasChild(newData.val())) || (root.child('classPulse/rooms').child($room).child('published').child($activity).child('question').child('kind').val() === 'checkin' && newData.val() === 'present') || (root.child('classPulse/rooms').child($room).child('published').child($activity).child('question').child('kind').val() === 'qa' && newData.val().length > 0 && newData.val().length <= 1000)) && (root.child('classPulse/rooms').child($room).child('published').child($activity).child('trackOptions').val() !== true || !root.child('classPulse/rooms').child($room).child('published').child($activity).child('question').hasChild('options') || newData.val() === data.val() || (newData.parent().parent().parent().parent().child('optionCounts').child($activity).child($activity).child(newData.val()).val() === (root.child('classPulse/rooms').child($room).child('optionCounts').child($activity).child($activity).child(newData.val()).exists() ? root.child('classPulse/rooms').child($room).child('optionCounts').child($activity).child($activity).child(newData.val()).val() : 0) + 1 && (!data.exists() || newData.parent().parent().parent().parent().child('optionCounts').child($activity).child($activity).child(data.val()).val() === root.child('classPulse/rooms').child($room).child('optionCounts').child($activity).child($activity).child(data.val()).val() - 1)))"
+                },
+                "receivedAt": {
+                  ".validate": "newData.isNumber() && (newData.val() === now || newData.val() === data.val())"
+                },
+                "$other": {
+                  ".validate": false
+                },
+                "answers": {
+                  ".validate": "newData.hasChildren()",
+                  "$draft": {
+                    ".write": "auth != null && root.child('classPulse/rooms').child($room).child('members').child(auth.uid).exists() && auth.uid === $uid && root.child('classPulse/rooms').child($room).child('state/phase').val() === 'active' && root.child('classPulse/rooms').child($room).child('currentActivityId').val() === $activity && root.child('classPulse/rooms').child($room).child('published').child($activity).exists() && !root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('closedAt') && ((root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) === 0 || now < (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('openedAt').val()) + (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('seconds').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('question/seconds').val()) * 1000) && root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('form') && root.child('classPulse/rooms').child($room).child('replies').child($activity).child($uid).hasChild('answers') && newData.exists() && newData.child('receivedAt').val() === now && (!data.exists() || data.child('receivedAt').val() >= (root.child('classPulse/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('classPulse/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('classPulse/rooms').child($room).child('published').child($activity).child('openedAt').val()))",
+                    ".validate": "root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('questions').child($draft).child('question').exists() && newData.hasChildren(['value', 'receivedAt'])",
+                    "value": {
+                      ".validate": "newData.isString() && ((root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('questions').child($draft).child('question').hasChild('options') && newData.val().matches(/^[a-h]$/) && root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('questions').child($draft).child('question').child('options').hasChild(newData.val())) || (root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('questions').child($draft).child('question').child('kind').val() === 'checkin' && newData.val() === 'present') || (root.child('classPulse/rooms').child($room).child('published').child($activity).child('form').child('questions').child($draft).child('question').child('kind').val() === 'qa' && newData.val().length > 0 && newData.val().length <= 1000)) && (root.child('classPulse/rooms').child($room).child('published').child($activity).child('trackOptions').val() !== true || !root.child('classPulse/rooms').child($room).child('published').child($activity).child('form/questions').child($draft).child('question').hasChild('options') || newData.val() === data.val() || (newData.parent().parent().parent().parent().parent().parent().child('optionCounts').child($activity).child($draft).child(newData.val()).val() === (root.child('classPulse/rooms').child($room).child('optionCounts').child($activity).child($draft).child(newData.val()).exists() ? root.child('classPulse/rooms').child($room).child('optionCounts').child($activity).child($draft).child(newData.val()).val() : 0) + 1 && (!data.exists() || newData.parent().parent().parent().parent().parent().parent().child('optionCounts').child($activity).child($draft).child(data.val()).val() === root.child('classPulse/rooms').child($room).child('optionCounts').child($activity).child($draft).child(data.val()).val() - 1)))"
+                    },
+                    "receivedAt": {
+                      ".validate": "newData.isNumber() && (newData.val() === now || newData.val() === data.val())"
+                    },
+                    "$other": {
+                      ".validate": false
+                    }
+                  }
+                }
+              }
+            }
+          },
           "sheetArchive": {
-            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse').child('ownerUid').val() === auth.uid && root.child('classPulse').child('rooms').child($room).child('state').child('phase').val() === 'ended' && newData.exists() && (!data.exists() || newData.child('account').val() === data.child('account').val()) && (!data.child('fileId').exists() || newData.child('fileId').val() === data.child('fileId').val()) && (!data.child('savedAt').exists() || newData.child('savedAt').val() === data.child('savedAt').val())",
-            ".validate": "newData.child('account').val() === auth.token.email && (!newData.child('savedAt').exists() || (newData.child('fileId').exists() && !newData.child('lease').exists()))",
-            "account": {".validate": "newData.isString() && newData.val().length <= 320"},
-            "fileId": {".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{4,128}$/)"},
-            "savedAt": {".validate": "newData.isNumber() && (newData.val() === data.val() || newData.val() === now)"},
-            "lease": {
-              ".validate": "newData.hasChildren(['id', 'startedAt'])",
-              "id": {".validate": "newData.isString() && newData.val().matches(/^[a-f0-9-]{36}$/)"},
-              "startedAt": {".validate": "newData.isNumber() && (newData.val() === data.val() || newData.val() === now)"},
-              "$other": {".validate": false}
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('classPulse/ownerUid').val() === auth.uid && root.child('classPulse').child('rooms').child($room).child('state/phase').val() === 'ended' && newData.exists() && (!data.exists() || newData.child('account').val() === data.child('account').val()) && (!data.hasChild('fileId') || newData.child('fileId').val() === data.child('fileId').val())",
+            ".validate": "newData.child('account').val() === auth.token.email && (!newData.hasChild('savedAt') || newData.hasChild('fileId')) && (!newData.hasChild('savedEndedAt') || newData.hasChild('savedAt')) && ((newData.child('savedAt').val() === data.child('savedAt').val() && newData.child('savedEndedAt').val() === data.child('savedEndedAt').val()) || (data.child('lease/endedAt').val() === root.child('classPulse').child('rooms').child($room).child('state/endedAt').val() && !newData.hasChild('lease') && newData.child('savedAt').val() === now && newData.child('savedEndedAt').val() === root.child('classPulse').child('rooms').child($room).child('state/endedAt').val() && (!data.hasChild('savedEndedAt') || newData.child('savedEndedAt').val() > data.child('savedEndedAt').val())))",
+            "account": {
+              ".validate": "newData.isString() && newData.val().length <= 320"
             },
-            "$other": {".validate": false}
+            "fileId": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{4,128}$/)"
+            },
+            "savedAt": {
+              ".validate": "newData.isNumber() && (newData.val() === data.val() || newData.val() === now)"
+            },
+            "lease": {
+              ".validate": "newData.hasChildren(['id', 'startedAt', 'endedAt']) && newData.child('endedAt').val() === root.child('classPulse').child('rooms').child($room).child('state/endedAt').val() && (!data.exists() || newData.child('id').val() === data.child('id').val() || data.child('startedAt').val() <= now - 120000) && (!newData.parent().hasChild('savedEndedAt') || newData.parent().child('savedEndedAt').val() < newData.child('endedAt').val())",
+              "id": {
+                ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9-]{36}$/)"
+              },
+              "startedAt": {
+                ".validate": "newData.isNumber() && (newData.val() === data.val() || newData.val() === now)"
+              },
+              "endedAt": {
+                ".validate": "newData.isNumber() && newData.val() === root.child('classPulse').child('rooms').child($room).child('state/endedAt').val()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "savedEndedAt": {
+              ".validate": "newData.isNumber() && (newData.val() === data.val() || newData.val() === root.child('classPulse').child('rooms').child($room).child('state/endedAt').val())"
+            },
+            "$other": {
+              ".validate": false
+            }
           },
           "$other": {
             ".validate": false

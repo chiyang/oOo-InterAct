@@ -1,6 +1,7 @@
 import {Component, DestroyRef, inject, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {ActivatedRoute, RouterLink} from '@angular/router';
+import {AudienceActivityComponent} from './audience-activity';
 import {readRoomKey, type InvitationKey} from './config';
 import {connectProject, errorText, signInGoogle, visitorUser, type ProjectSession} from './firebase';
 import {
@@ -19,7 +20,7 @@ import {
 
 @Component({
   selector: 'class-pulse-student',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, AudienceActivityComponent],
   templateUrl: './student.html'
 })
 export class StudentComponent {
@@ -29,10 +30,10 @@ export class StudentComponent {
   private stopPresence?: () => void;
   private generation = 0;
   private lastKey = '';
-  private scheduledPresence = false;
   readonly invitation = signal<Invite | null>(null);
   readonly member = signal<Member | null>(null);
   readonly state = signal<RoomState | null>(null);
+  readonly activities = signal<{ db: ProjectSession['db']; roomId: string; uid: string } | null>(null);
   readonly connected = signal(false);
   readonly loading = signal(true);
   readonly error = signal('');
@@ -127,6 +128,7 @@ export class StudentComponent {
 
   private watch(session: ProjectSession, id: string, uid: string, member: Member): void {
     this.member.set(member);
+    this.activities.set({db: session.db, roomId: id, uid});
     const generation = this.generation;
     const roomUnavailable = () => {
       if (generation !== this.generation) return;
@@ -149,8 +151,7 @@ export class StudentComponent {
         if (state.phase === 'ended') {
           this.stopPresence?.();
           this.stopPresence = undefined;
-        } else if (!this.scheduledPresence) {
-          this.scheduledPresence = true;
+        } else if (!this.stopPresence) {
           this.stopPresence = trackPresence(session.db, id, uid, reason => {
             if (this.state()?.phase !== 'ended' && !/permission.denied/i.test(String(reason))) {
               this.error.set(errorText(reason));
@@ -165,9 +166,9 @@ export class StudentComponent {
   }
 
   private disconnect(): void {
+    this.activities.set(null);
     for (const stop of this.cleanup.splice(0)) stop();
     this.stopPresence?.();
     this.stopPresence = undefined;
-    this.scheduledPresence = false;
   }
 }
