@@ -77,7 +77,7 @@ export class TeacherComponent {
   readonly owner = signal(false);
   readonly checkingOwner = signal(false);
   readonly ownerCheckError = signal('');
-  readonly setupOpen = signal(!this.settings());
+  readonly setupOpen = signal(false);
   readonly busy = signal('');
   readonly error = signal('');
   readonly message = signal('');
@@ -109,7 +109,6 @@ export class TeacherComponent {
   readonly qr = signal('');
   readonly phaseLabel = phaseLabel;
   readonly websiteDomain = window.location.hostname;
-  readonly websiteOrigin = window.location.origin;
   readonly rulesText = JSON.stringify(databaseRules, null, 2);
   readonly rulesCopyStatus = signal<'idle' | 'copied' | 'error'>('idle');
 
@@ -141,12 +140,12 @@ export class TeacherComponent {
     await this.run('settings', async () => {
       const settings = {firebase: parseFirebase(this.firebaseText)};
       const session = connectProject(settings.firebase, 'teacher');
-      saveSettings(settings);
+      const saved = saveSettings(settings);
       this.settings.set(settings);
       this.firebaseText = JSON.stringify(settings.firebase, null, 2);
       this.setupOpen.set(false);
       this.useSettings(settings, session);
-      this.message.set('已儲存設定。');
+      this.message.set(saved ? '已儲存 Firebase 設定。' : '已套用 Firebase 設定。此瀏覽器無法儲存，重新載入時請再貼一次。');
     });
   }
 

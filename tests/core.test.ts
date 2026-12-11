@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {deleteApp} from 'firebase/app';
 import {copySetDrafts, publicQuestion, type QuestionBank} from '../src/app/activity-content';
-import {loadSettings, loadWorkspaceTab, makeRoomKey, parseFirebase, readRoomKey, saveWorkspaceTab} from '../src/app/config';
+import {loadSettings, loadWorkspaceTab, makeRoomKey, parseFirebase, readRoomKey, saveSettings, saveWorkspaceTab} from '../src/app/config';
 import {DriveSession} from '../src/app/drive';
 import {connectProject} from '../src/app/firebase';
 import {displayRoomMembers} from '../src/app/rooms';
@@ -16,26 +16,29 @@ const firebase = {
   appId: '1:123:web:abcd'
 };
 const invite = '1'.repeat(32);
-const client = '123-example.apps.googleusercontent.com';
 
 test('reads both Firebase Console snippets and JSON, retaining only public connection fields', () => {
   const snippet = "const firebaseConfig = { apiKey: 'example_api_key', projectId: 'demo-classpulse', databaseURL: 'https://demo-classpulse.firebaseio.com/', authDomain: 'demo-classpulse.firebaseapp.com', appId: '1:123:web:abcd', storageBucket: 'unused' };";
   assert.deepEqual(parseFirebase(snippet), firebase);
+  assert.deepEqual(parseFirebase("import { initializeApp } from 'firebase/app';\n" + snippet), firebase);
   assert.deepEqual(parseFirebase(JSON.stringify({...firebase, clientSecret: 'excluded'})), firebase);
   assert.throws(() => parseFirebase(JSON.stringify({...firebase, databaseURL: 'https://firebaseio.com.example.org/'})));
   assert.throws(() => parseFirebase(JSON.stringify({...firebase, databaseURL: 'classpulse'})), /Firebase Console.*HTTPS/);
 });
 
-test('existing teacher profiles retain their Firebase settings after the login is unified', context => {
+test('the workspace stores and reloads the pasted Firebase settings', context => {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const data = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
-    value: {getItem: () => JSON.stringify({clientId: client, firebase})}
+    value: {getItem: (key: string) => data.get(key), setItem: (key: string, value: string) => data.set(key, value)}
   });
   context.after(() => {
     if (before) Object.defineProperty(globalThis, 'localStorage', before);
     else Reflect.deleteProperty(globalThis, 'localStorage');
   });
+  assert.equal(loadSettings(), null);
+  assert.equal(saveSettings({firebase}), true);
   assert.deepEqual(loadSettings(), {firebase});
 });
 
@@ -60,9 +63,11 @@ test('room selection and unconfirmed creation survive reload in the same teacher
   assert.deepEqual(loadWorkspaceTab('project-one/teacher-one'), {roomId: pendingRoom.identity.id});
 });
 
-test('a room key round trips without teacher OAuth credentials and rejects unsafe config', () => {
-  const key = makeRoomKey({...firebase, clientId: client} as typeof firebase, invite);
+test('a room key contains only public Firebase settings and rejects unsafe config', () => {
+  const configWithExtraFields = {...firebase, accessToken: 'excluded'};
+  const key = makeRoomKey(configWithExtraFields, invite);
   assert.match(key, /^TCP1\.[A-Za-z0-9_-]+$/);
+  assert.deepEqual(JSON.parse(Buffer.from(key.slice(5), 'base64url').toString()), {firebase, invite});
   assert.deepEqual(readRoomKey(' ' + key + '\n'), {firebase, invite});
   assert.throws(() => readRoomKey('TCP1.' + 'a'.repeat(2500)));
   const payload = {firebase: {...firebase, authDomain: 'unrelated.firebaseapp.com'}, invite};

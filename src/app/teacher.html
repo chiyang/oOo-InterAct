@@ -1,14 +1,12 @@
 <header class="workspace-heading">
-  <h1>活動工作台</h1>
-  @if (settings()) {
-    <div class="actions workspace-account-actions">
-      <button class="button secondary" type="button" [disabled]="!!busy()" [attr.aria-expanded]="setupOpen()"
-        aria-controls="workspace-settings" (click)="setupOpen.set(!setupOpen())">設定</button>
-      @if (user()) {
-        <button class="button subtle" type="button" [disabled]="!!busy()" (click)="logout()">登出</button>
-      }
-    </div>
-  }
+  <h1 #workspaceTitle tabindex="-1">活動工作台</h1>
+  <div class="actions workspace-account-actions">
+    <button class="button secondary" type="button" [disabled]="!!busy()" [attr.aria-expanded]="setupOpen()"
+      aria-controls="workspace-settings" (click)="setupOpen.set(!setupOpen())">{{ settings() ? '設定' : '設定指南' }}</button>
+    @if (user()) {
+      <button class="button subtle" type="button" [disabled]="!!busy()" (click)="logout()">登出</button>
+    }
+  </div>
   @if (owner()) {
     <div class="actions workspace-room-actions" role="group" aria-label="房間與題庫">
       <button class="button primary" type="button" [disabled]="!!busy()" aria-haspopup="dialog" (click)="showCreateRoom()">建立房間</button>
@@ -39,47 +37,72 @@
 }
 
 <div id="workspace-settings">
+  @if (!settings() || setupOpen()) {
+    <section class="panel access-panel" aria-labelledby="firebase-config-label">
+      <form class="firebase-config-form" (ngSubmit)="applySettings()">
+        <label id="firebase-config-label" for="firebase-config">Firebase Web App 公開設定</label>
+        <p id="firebase-config-help" class="muted">從 Firebase「專案設定 → 一般 → 您的應用程式 → SDK 設定與配置 → Config」複製。</p>
+        <textarea id="firebase-config" name="firebaseConfig" [(ngModel)]="firebaseText" rows="4"
+          aria-describedby="firebase-config-help" placeholder="貼上含 databaseURL 的 firebaseConfig" spellcheck="false" required maxlength="12000"></textarea>
+        <button class="button primary" type="submit" [disabled]="!!busy() || !firebaseText.trim()">儲存 Firebase 設定</button>
+      </form>
+    </section>
+  }
   @if (setupOpen()) {
     <section class="panel setup-panel" aria-labelledby="setup-title">
       <h2 id="setup-title">設定指南</h2>
-      <p class="muted">Google Cloud 和 Firebase 每個專案只需設定一次。儲存後，這個瀏覽器會保留 Firebase 設定。換瀏覽器時，貼上同一份設定即可。</p>
-      <ol class="setup-steps">
+      <p class="muted"><strong>已有專案或換裝置時</strong>，在工作台貼上同一份 Firebase 設定並儲存，再用管理者的 Google 帳號登入。設定會保存在目前瀏覽器。</p>
+      <h3 class="setup-heading">第一次建立專案</h3>
+      <ol class="setup-steps" aria-label="首次設定步驟">
         <li>
-          <details [open]="!settings()">
-            <summary>把 Google Cloud 專案加入 Firebase</summary>
-            <p>用管理專案的同一個 Google 帳號開啟 <a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">Firebase Console</a>。如果 Firebase 專案清單還是空的，點「建立專案」，在頁面底部選 <strong>Add Firebase to Google Cloud project</strong>。依 Project ID 選取原有的 Google Cloud 專案，按 <strong>Open project</strong> 並完成加入。</p>
-            <p class="setup-note">若要刪除誤建的專案，先對照 Project ID。刪除 Firebase 專案會一併關閉同一個 Google Cloud 專案及其中的 OAuth 用戶端。</p>
+          <details name="workspace-setup" [open]="!settings()">
+            <summary>在 Google Cloud 建立專案</summary>
+            <p>用之後管理活動的 Google 帳號開啟「新增專案」。輸入專案名稱，依帳號選擇所屬機構或「無機構」，按「建立」。建立後在頂端選取這個專案，記下<strong>專案 ID（Project ID）</strong>，後續兩個控制台都使用同一個 ID。<a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">開啟 Google Cloud 新增專案</a></p>
           </details>
         </li>
         <li>
-          <details>
-            <summary>啟用登入、即時資料庫與 Drive</summary>
-            <ul>
-              <li>到 <strong>Authentication → Sign-in method</strong> 啟用 <strong>Google</strong> 與 <strong>Anonymous（匿名）</strong>。管理者及記名參與者用 Google 登入。</li>
-              <li>到 <strong>Authentication → Settings → Authorized domains</strong> 加入目前網站的網域 <code>{{ websiteDomain }}</code>。如果在 Google Cloud 設定自訂 OAuth 用戶端的 JavaScript 來源，本站的完整來源是 <code>{{ websiteOrigin }}</code>。</li>
-              <li>到 <strong>Realtime Database → Create Database</strong> 選 <strong>Locked mode（鎖定模式）</strong>，建立後複製 Data 頁籤上方的資料庫網址。</li>
-              <li>在同一個 <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud 專案</a>啟用 <strong>Google Drive API</strong> 和 <strong>Google Sheets API</strong>。若 Google 同意畫面使用測試模式，請把管理帳號加入測試使用者。</li>
-            </ul>
-          </details>
-        </li>
-        <li>
-          <details>
-            <summary>註冊 Web App 並複製 firebaseConfig</summary>
+          <details name="workspace-setup">
+            <summary>將 Firebase 加入同一個專案，註冊 Web App</summary>
             <ol>
-              <li>在 Firebase 專案總覽點 <code>&lt;/&gt;</code> 註冊 Web App，暱稱可填 <code>oOo InterAct</code>。讓 <strong>Firebase 託管</strong>保持未勾選，網頁可用 GitHub Pages 發布。</li>
-              <li>從 Firebase 左上齒輪進入 <strong>Project settings → General → Your apps</strong>，選你的 Web App，從 <strong>SDK setup and configuration → Config</strong> 複製設定。可從 <code>const firebaseConfig = &#123;</code> 一直複製到 <code>&#125;;</code>，也可以貼包含大括號的整個物件。</li>
-              <li>確認有 <code>databaseURL</code>。若缺少這個欄位，把第 2 步複製的即時資料庫網址加進設定後，再貼到下方欄位。</li>
+              <li>用同一帳號開啟 Firebase Console，按「建立專案」，在頁面底部選 <strong>Add Firebase to Google Cloud project</strong>。搜尋剛建立的專案，核對 Project ID，按 <strong>Open project</strong> 並依提示接受 Firebase 條款。<a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">開啟 Firebase Console</a></li>
+              <li>在「專案總覽」選 <strong>新增應用程式 → 網頁（&lt;/&gt;）</strong>，輸入暱稱（例如 oOo InterAct），按「註冊應用程式」。使用 GitHub Pages 時可略過 Firebase Hosting 與 SDK 安裝說明。</li>
             </ol>
           </details>
-          <form (ngSubmit)="applySettings()">
-            <label for="firebase-config">Firebase Web App 公開設定</label>
-            <textarea id="firebase-config" name="firebaseConfig" [(ngModel)]="firebaseText" rows="7"
-              placeholder="貼上 firebaseConfig，包含 databaseURL" spellcheck="false" required maxlength="12000"></textarea>
-            <button class="button primary" type="submit" [disabled]="!!busy()">儲存 Firebase 設定</button>
-          </form>
         </li>
         <li>
-          <details #permissionStep class="permission-step">
+          <details name="workspace-setup">
+            <summary>啟用 Firebase 登入與即時資料庫</summary>
+            <ol>
+              <li>開啟 <strong>Authentication → Sign-in method</strong>。啟用 <strong>Google</strong>，選擇專案支援電子郵件後儲存，再啟用 <strong>Anonymous（匿名）</strong>，供訪客加入房間。</li>
+              <li>在 <strong>Authentication → Settings → Authorized domains</strong> 加入工作台的主機名稱 <code>{{ websiteDomain }}</code>。Firebase 顯示「未加入授權網域」時，檢查這個欄位。</li>
+              <li>開啟 <strong>Realtime Database → Create Database</strong>，選擇資料庫位置及 <strong>Locked mode（鎖定模式）</strong>，按「啟用」。登入工作台後會取得要發布的規則。</li>
+            </ol>
+          </details>
+        </li>
+        <li>
+          <details name="workspace-setup">
+            <summary>在 Google Cloud 啟用 API 與設定同意畫面</summary>
+            <ol>
+              <li>在同一個專案的 API 程式庫啟用 <strong>Google Drive API</strong> 和 <strong>Google Sheets API</strong>，供工作台保存場次試算表。<a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener noreferrer">開啟 API 程式庫</a></li>
+              <li>在 <strong>Google Auth Platform</strong> 按「開始設定」（Get started），或進入既有的「品牌」（Branding）。填寫應用程式名稱、支援與聯絡信箱。「目標對象」（Audience）可選機構內部（Internal）或對外開放（External）。使用個人 Gmail 時選 External，測試期間將管理帳號及記名測試者加入 Test users。<a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">開啟 Google Auth Platform</a></li>
+              <li>在 <strong>Data Access → Add or remove scopes</strong> 加入檔案授權 <code>https://www.googleapis.com/auth/drive.file</code> 並儲存。</li>
+            </ol>
+          </details>
+        </li>
+        <li>
+          <details name="workspace-setup">
+            <summary>貼上 Firebase 設定，用 Google 帳號登入</summary>
+            <ol>
+              <li>在 Firebase 的 <strong>Project settings → General → Your apps</strong> 選取 Web App，從 <strong>SDK setup and configuration → Config</strong> 複製 <code>firebaseConfig</code>。確認包含 <code>databaseURL</code>。若缺少這個欄位，從 <strong>Realtime Database → Data</strong> 複製資料庫網址補上。</li>
+              <li>貼到工作台的「Firebase Web App 公開設定」，按「儲存 Firebase 設定」。再按「使用 Google 帳號登入」，選擇管理帳號並授權將場次紀錄存到 Google Drive。</li>
+            </ol>
+            @if (!user()) {
+              <button class="button secondary" type="button" (click)="setupOpen.set(false); workspaceTitle.focus()">回到工作台</button>
+            }
+          </details>
+        </li>
+        <li>
+          <details #permissionStep name="workspace-setup" class="permission-step">
             <summary>設定並檢查管理權限</summary>
             @if (user(); as account) {
               @if (settings(); as current) {
@@ -98,7 +121,7 @@
                   }
                 </li>
                 <li>
-                  到 <strong>Realtime Database → Data</strong>，在 <code>classPulse</code> 底下新增字串欄位 <code>ownerUid</code>，填入下方的 UID。若還沒有 <code>classPulse</code>，先在根節點建立。
+                  到 <strong>Realtime Database → Data</strong>，在根節點展開或新增 <code>classPulse</code>，在其下新增 <code>ownerUid</code> 欄位，貼上下方的 UID，型別選「字串」。
                   <div class="uid-controls">
                     <input aria-label="目前登入的 UID" [value]="account.uid" readonly>
                     <button class="button secondary" type="button" [disabled]="!!busy()" (click)="copy(account.uid, 'UID')">複製 UID</button>
@@ -109,13 +132,11 @@
                 <button class="button secondary" type="button" [disabled]="!!busy() || checkingOwner()" (click)="recheckOwner()">
                   {{ busy() === 'owner' ? '正在檢查權限…' : '重新檢查權限' }}
                 </button>
-                <span role="status">@if (owner() && !checkingOwner()) { 已確認管理權限。 }</span>
+                <span role="status">@if (owner() && !checkingOwner()) { 已確認管理權限，可以建立房間。 }</span>
               </div>
               @if (ownerCheckError()) { <p class="notice error" role="alert">{{ ownerCheckError() }}</p> }
-            } @else if (settings()) {
-              <p>先使用 Google 登入管理帳號，再回到這一步。</p>
             } @else {
-              <p>先儲存 Firebase 設定，再使用 Google 登入管理帳號。</p>
+              <p>連接專案並登入後，這裡會顯示要發布的資料庫規則與管理帳號 UID。將兩者存入該專案的 Realtime Database，再按「重新檢查權限」即可確認開房資格。</p>
             }
           </details>
         </li>

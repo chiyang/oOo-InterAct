@@ -12,16 +12,20 @@ Connect. Engage. Interact
     npm ci
     npm start
 
-開啟 http://localhost:4200。若使用自己的正式 Firebase 專案測試，在該專案允許實際使用的本機網域與 OAuth 來源。
+開啟 http://localhost:4200。使用自己的 Firebase 專案時，將 `localhost` 加入該專案的 Firebase Authentication 授權網域。
 
 ## 活動工作台一次性設定
 
-1. 用自己的 Gmail 登入 [Google Cloud Console](https://console.cloud.google.com/)，在自己的專案啟用 **Google Drive API** 和 **Google Sheets API**。如果專案還沒加入 Firebase，在 [Firebase Console](https://console.firebase.google.com/) 選「建立專案」，再從頁面底部選 **Add Firebase to Google Cloud project**，選取原有的 Google Cloud 專案。
-2. 在 Firebase Authentication 啟用 **Google** 和 **匿名**，加入網站的授權網域。本機填 `localhost`，GitHub Pages 填站點的主機名稱。管理者登入使用 Firebase Google 提供者所設定的 OAuth 用戶端。OAuth 同意畫面在測試模式時，把管理帳號加入測試使用者。
-3. 建立 Realtime Database 並選 **Locked mode**。註冊 Firebase Web App 時，Firebase 託管保持未勾選。從專案設定的 Web App 複製 `firebaseConfig`，確認包含即時資料庫的 `databaseURL`。
-4. 在活動工作台貼上 Firebase 公開設定，按 **使用 Google 帳號登入**。同一個 Google 視窗會完成登入並請求 Drive 檔案權限（`drive.file`）。
-5. 登入後若看到「尚未確認管理權限」，按 **前往設定指南**，直接開啟最後一步 **設定並檢查管理權限**。按 **複製整份規則**，貼到 Realtime Database 的 **Rules** 頁，再按 **Publish**。到 **Data** 頁，在 `classPulse` 底下加字串 `ownerUid`，值填指南顯示的 UID。
-6. 回到同一步按 **重新檢查權限**。如果未通過，比對指南中的資料庫網址與 Data 裡的 `ownerUid`。已開通的帳號可從頁首 **設定** 重開指南。
+**已有專案或換裝置時**，在工作台貼上含 `databaseURL` 的 Firebase Web App 公開設定，按「儲存 Firebase 設定」，再按「使用 Google 帳號登入」。設定會保存在目前瀏覽器。
+
+### 第一次建立專案
+
+1. **在 Google Cloud 建立專案。** 用管理活動的 Google 帳號開啟「新增專案」，輸入名稱並選擇所屬機構或「無機構」。按「建立」後選取新專案，記下專案 ID（Project ID）。[Google Cloud 新增專案](https://console.cloud.google.com/projectcreate)
+2. **將 Firebase 加入同一個專案，註冊 Web App。** 用同一帳號開啟 Firebase Console，按「建立專案」，在頁面底部選 **Add Firebase to Google Cloud project**。搜尋剛建立的專案，核對 ID，按 **Open project** 並完成設定。在「專案總覽 → 新增應用程式」選網頁（`</>`），填暱稱並註冊。GitHub Pages 已負責託管網站。[Firebase Console](https://console.firebase.google.com/) · [加入既有 Cloud 專案的官方說明](https://firebase.google.com/docs/projects/use-firebase-with-existing-cloud-project)
+3. **啟用 Firebase 登入與即時資料庫。** 在 **Authentication → Sign-in method** 啟用 Google，選好支援信箱並儲存，再啟用 Anonymous。到 **Settings → Authorized domains** 加入工作台的主機名稱。開啟 **Realtime Database → Create Database**，選擇位置及 **Locked mode**，按「啟用」。[Firebase Authentication](https://firebase.google.com/docs/auth/web/google-signin) · [Realtime Database 設定](https://firebase.google.com/docs/database/web/start)
+4. **啟用 API 與設定 Google 同意畫面。** 在同一專案啟用 **Google Drive API** 和 **Google Sheets API**。在 **Google Auth Platform** 設定 Branding 與 Audience。若開放個人 Gmail，選 **External**，測試期間將管理帳號與記名測試者加入 **Test users**。在 **Data Access → Add or remove scopes** 加入 `https://www.googleapis.com/auth/drive.file`，讓工作台能保存場次試算表。[API 程式庫](https://console.cloud.google.com/apis/library) · [同意畫面設定](https://developers.google.com/workspace/guides/configure-oauth-consent)
+5. **貼上 Firebase 設定，用 Google 帳號登入。** 從 Firebase 的 **Project settings → General → Your apps** 選取 Web App，於 **SDK setup and configuration → Config** 複製 `firebaseConfig`。若缺少 `databaseURL`，從 **Realtime Database → Data** 複製網址補上。在工作台貼上整段設定，按「儲存 Firebase 設定」，再用管理帳號登入並授予 Drive 檔案權限。日後可從頁首「設定」更換專案。
+6. **設定並檢查管理權限。** 首次登入時按「前往設定指南」，在最後一步按「複製整份規則」，貼到 **Realtime Database → Rules** 並按 **Publish**。在 **Data** 的 `classPulse/ownerUid` 寫入指南顯示的 UID，型別選字串。回工作台按「重新檢查權限」，看到「已確認管理權限」後即可建立房間。
 
 Drive 權杖保存在目前工作台的記憶體中。離開工作台、重新載入頁面或權杖失效後，可按 Google Drive 區塊的 **授權**，以目前登入的 Google 帳號續期。
 

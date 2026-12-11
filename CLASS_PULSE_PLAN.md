@@ -58,7 +58,7 @@ Firebase Authentication 管理各專案的登入身分與 UID。教師登入使�
 | Google 記名 | 掃碼後登入 Google 帳號再加入。教師可依場次政策辨識參與者，公開畫面預設僅顯示代號或彙整。姓名、電子郵件、學號的採集與可見範圍待決。 |
 | 驗證網域後匿名顯示（建議選項） | 若房主想限定帳號網域且維持公開匿名，先請參與者登入 Google 以驗證資格，學生端及投影使用房內代號。介面須在加入前說明房主能否看到帳號，以及封存資料會包含哪些欄位。 |
 
-「網域」有兩種可能的設定。網站網域用於靜態網站與 OAuth 登入設定，各教師可指定允許的網站來源。參與者帳號網域則用於決定誰能加入，需從參與者的登入身分取得可信資訊。免 Google 登入的訪客可透過邀請憑據、房間開關與有效期限管控；掃 QR Code 本身無法驗證帳號網域。
+網站網域由管理者加入 Firebase Authentication 的授權網域。參與者帳號網域則用於決定誰能加入，需從參與者的登入身分取得可信資訊。免 Google 登入的訪客可透過邀請憑據、房間開關與有效期限管控。掃 QR Code 本身無法驗證帳號網域。
 
 若需求是依 **已驗證電子郵件的網域** 放行，建議在 Google 登入後由 RTDB Security Rules 檢查登入提供者、電子郵件驗證狀態與精確網域。若要求證明 **Google Workspace 組織成員資格**，需另確認可在所選 Google 服務配置中強制執行的方式。Google 對這類驗證使用已驗證 Google ID token 的 `hd` 聲明。登入時的帳號提示及瀏覽器自行回報的網域都無法提供此項保證。[RTDB 規則可見的身分欄位](https://firebase.google.com/docs/reference/security/database) · [Google Workspace 身分驗證](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) · [Firebase 匿名驗證](https://firebase.google.com/docs/auth/web/anonymous-auth)
 
@@ -128,7 +128,7 @@ Drive 存取權杖保存在教師工作台的記憶體。離開工作台、重�
 
 ## 9. 靜態部署與免費優先
 
-- **GitHub Pages**　公開部署一份 Angular 靜態網站。各教師在自己的專案設定該網站的 Firebase 授權網域及 Google OAuth 來源。建議加入頁使用雜湊路由，讓 QR Code 連結可從專案網站的固定入口直接開啟與重新整理。手機瀏覽器的 Google 登入列入驗收。[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [Angular 雜湊路由](https://angular.dev/api/router/withHashLocation) · [Firebase 登入重新導向設定](https://firebase.google.com/docs/auth/web/redirect-best-practices)
+- **GitHub Pages**　公開部署一份 Angular 靜態網站。各教師在自己的 Firebase 專案將網站主機名稱加入 Authentication 授權網域。建議加入頁使用雜湊路由，讓 QR Code 連結可從專案網站的固定入口直接開啟與重新整理。手機瀏覽器的 Google 登入列入驗收。[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [Angular 雜湊路由](https://angular.dev/api/router/withHashLocation) · [Firebase 登入重新導向設定](https://firebase.google.com/docs/auth/web/redirect-best-practices)
 - **免費方案**　建議先用 Firebase Spark 試行。官方 RTDB 限制資料列出 Spark 單一資料庫最多 100 條同時連線，教師、投影與多個分頁皆可能占用連線。亦須量測儲存、下載流量及教師 Drive 空間，並檢查 Drive／Sheets API 配額與 Google Workspace 的 OAuth 政策。[Firebase 方案](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans) · [RTDB 用量限制](https://firebase.google.com/docs/database/usage/limits)
 - **容量與清理**　先以約 30 位學生的單房測試。只監聽必要路徑，避免隨狀態更新重送圖片及歷史資料。Drive 封存確認後，按房主設定清理 RTDB 的暫存資料。超出免費用量時，由各教師專案的管理者評估容量及方案。
 
@@ -225,7 +225,7 @@ Drive 存取權杖保存在教師工作台的記憶體。離開工作台、重�
 | 待決項目 | 需要確認的問題 |
 | --- | --- |
 | 網域含義 | 要限制靜態站點網域、參與者已驗證電子郵件網域，還是 Google Workspace 組織資格？哪些場次需要「登入驗證資格後匿名顯示」？ |
-| 教師初次設定 | Firebase 公開設定採整段貼上或逐欄輸入？設定頁要提供哪些連線檢查及錯誤提示？ |
+| 教師初次設定 | 貼上 Firebase 公開設定後，還需要哪些連線檢查及錯誤提示？ |
 | 邀請與房間 Key | Key 的編碼格式、有效期、重入、輪替與房間結束後的失效行為如何設定？ |
 | 記名與保留 | 各模式是否收集姓名、郵件、學號？誰可以查閱？在 RTDB、Drive 封存及 Sheets 副本分別保留多久？ |
 | 圖片及結果公布 | 私有圖如何交付給訪客？圖片大小及保留方式為何？學生端與投影何時可看統計、答案及成績？ |

@@ -236,18 +236,20 @@ form .button { margin-top: 6px; }
 .access-panel h2, .drive-panel h2 { font-size: 1.05rem; }
 .access-panel > .muted { margin: 0; }
 .access-panel, .drive-panel { justify-content: space-between; }
-.setup-steps { margin: 15px 0 0; padding-inline-start: 26px; color: var(--muted); }
+.firebase-config-form { margin-top: 0; gap: 6px; }
+.firebase-config-form .muted { font-size: .88rem; }
+.firebase-config-form .button { margin-top: 0; }
+.setup-heading { margin-top: 14px; font-size: 1rem; }
+.setup-steps { margin: 6px 0 0; padding-inline-start: 24px; color: var(--muted); }
 .setup-steps > li + li { margin-top: 8px; }
 .setup-steps details { padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--quiet); }
-.setup-steps summary { cursor: pointer; color: var(--ink); font-weight: 680; }
+.setup-panel summary { cursor: pointer; color: var(--ink); font-weight: 680; }
 .setup-steps details > :not(summary) { margin-block: 7px 2px; }
+.setup-steps ol { padding-inline-start: 20px; }
+.setup-steps ol > li + li { margin-top: 6px; }
 .setup-steps a { color: var(--accent); text-underline-offset: 3px; }
-.setup-steps code { overflow-wrap: anywhere; }
-.setup-steps form { margin-block: 8px 12px; }
-.setup-note { font-size: .88rem; }
+.setup-panel code { overflow-wrap: anywhere; }
 .permission-step { scroll-margin-block-start: 12px; }
-.permission-step ol { padding-inline-start: 22px; }
-.permission-step li + li { margin-top: 8px; }
 .rule-copy-controls, .uid-controls { margin-block: 6px; }
 .uid-controls { display: flex; gap: 8px; }
 .uid-controls input { flex: 1; min-width: 0; }

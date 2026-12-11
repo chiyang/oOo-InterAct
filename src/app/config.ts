@@ -37,6 +37,7 @@ export function validateFirebase(value: unknown): FirebaseSettings {
   for (const field of fields) {
     const entry = source[field];
     if (typeof entry !== 'string' || !entry.trim() || entry.length > 500) {
+      if (field === 'databaseURL') throw new Error('請將 Firebase 的 Realtime Database → Data 頁面顯示的網址填入 databaseURL。');
       throw new Error('Firebase 設定缺少或無法讀取 ' + field + '。');
     }
     config[field] = entry.trim();
@@ -74,7 +75,7 @@ export function parseFirebase(text: string): FirebaseSettings {
     value = JSON.parse(text);
   } catch {
     const entries: Record<string, string> = {};
-    const object = text.match(/(?:\bfirebaseConfig\s*=\s*)?(\{[^{}]*\})/s)?.[1];
+    const object = text.match(/\bfirebaseConfig\s*=\s*(\{[^{}]*\})/)?.[1] ?? text.match(/\{[^{}]*\}/)?.[0];
     if (object) {
       const pattern = /(?:[{,]\s*)['"]?(apiKey|authDomain|projectId|databaseURL|appId)['"]?\s*:\s*(?:"([^"]+)"|'([^']+)')/g;
       for (const match of object.matchAll(pattern)) entries[match[1]] = match[2] ?? match[3];
@@ -114,11 +115,12 @@ export function loadSettings(): TeacherSettings | null {
   }
 }
 
-export function saveSettings(settings: TeacherSettings): void {
+export function saveSettings(settings: TeacherSettings): boolean {
   try {
     localStorage.setItem(storageKey, JSON.stringify(settings));
+    return true;
   } catch {
-    // The current tab can keep using the settings if storage is unavailable.
+    return false;
   }
 }
 
