@@ -57,7 +57,9 @@
         <p class="muted">{{ labels[draft.question.kind] }} · {{ draft.question.seconds ? draft.question.seconds + ' 秒' : '不限時' }}</p>
         <h3 class="activity-prompt draft-title">{{ draft.question.prompt }}</h3>
         @if (draft.question.image; as image) { <img class="activity-image" [src]="image" alt="題目附圖"> }
-        @if (draftOptions().length) {
+        @if (draft.question.kind === 'rating') {
+          <p class="muted">1–{{ ratingMaximum(draft.question) }} {{ ratingUnit(draft.question) }}</p>
+        } @else if (draftOptions().length) {
           <ul class="activity-counts">
             @for (option of draftOptions(); track option[0]) {
               <li><span>{{ option[1] }}</span>@if (draft.question.correct === option[0]) { <strong>正解 · {{ draft.question.points }} 分</strong> }</li>
@@ -127,7 +129,10 @@
           @if (hasQuiz()) {
             <label class="activity-check"><input type="checkbox" [(ngModel)]="revealAnswer">一併公布正解與個人得分</label>
           }
-          <button type="button" class="button secondary" [disabled]="locked()" (click)="release()">{{ activity.result || activity.formResult ? '更新公布內容' : '公布結果' }}</button>
+          <button type="button" class="button secondary" [disabled]="locked()" (click)="release()">{{ resultActionLabel() }}</button>
+          @if (phase() === 'active' && displayedId() === currentId() && (activity.result || activity.formResult) && !displayEnded()) {
+            <button type="button" class="button subtle" [disabled]="locked()" (click)="endDisplay()">結束公布內容</button>
+          }
         </div>
         @if (phase() === 'active' && displayedId(); as id) {
           <div class="actions activity-toolbar">

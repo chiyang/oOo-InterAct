@@ -2,10 +2,10 @@ import {NgTemplateOutlet} from '@angular/common';
 import {Component, computed, effect, input, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import type {Database} from 'firebase/database';
-import {activityLabels, type ActivityKind} from './activity-content';
+import {activityLabels, ratingMaximum, ratingUnit, type ActivityKind} from './activity-content';
 import {ActivityResultsComponent} from './activity-results';
 import {
-  activityQuestions, activityStartedAt, questionResponse, reviseActivityForm, secondsRemaining, submitActivityResponse, watchCurrentActivityId, watchOwnReply,
+  activityQuestions, activityStartedAt, questionResponse, resultDisplayEnded, reviseActivityForm, secondsRemaining, submitActivityResponse, watchCurrentActivityId, watchOwnReply,
   watchOptionCounts, watchProgressBaseline, watchProgressMemberCount, watchPublishedActivity, watchResponseCount, watchServerOffset,
   type ActivityOptionCounts, type ActivityResponse, type ActivityResult, type PublishedActivity
 } from './activity-session';
@@ -27,8 +27,12 @@ export class AudienceActivityComponent {
   readonly active = input.required<boolean>();
   readonly connected = input(true);
   readonly projection = input(false);
-  readonly id = signal<string | null>(null);
+  readonly id = signal<string | null | undefined>(undefined);
   readonly activity = signal<PublishedActivity | null>(null);
+  readonly displayEnded = computed(() => {
+    const round = this.activity();
+    return !!round && resultDisplayEnded(round);
+  });
   readonly reply = signal<ActivityResponse | null>(null);
   readonly editing = signal(false);
   readonly saving = signal<string | null>(null);
@@ -49,6 +53,8 @@ export class AudienceActivityComponent {
     return {count, total, percent: percentage(count, total)};
   });
   readonly labels = activityLabels;
+  readonly ratingMaximum = ratingMaximum;
+  readonly ratingUnit = ratingUnit;
   readonly answers = signal<Record<string, string>>({});
   readonly startedAt = computed(() => {
     const activity = this.activity();
@@ -94,7 +100,7 @@ export class AudienceActivityComponent {
     effect(onCleanup => {
       const db = this.database();
       const roomId = this.roomId();
-      this.id.set(null);
+      this.id.set(undefined);
       const stopId = watchCurrentActivityId(db, roomId, id => {
         if (this.id() === id) return;
         this.activity.set(null);

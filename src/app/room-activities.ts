@@ -2,11 +2,11 @@ import {DatePipe} from '@angular/common';
 import {Component, computed, effect, input, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import type {Database} from 'firebase/database';
-import {activityLabels, maxSetQuestions, orderedDrafts, type Question, type RoomDraft, type RoomDrafts} from './activity-content';
+import {activityLabels, maxSetQuestions, orderedDrafts, ratingMaximum, ratingUnit, type Question, type RoomDraft, type RoomDrafts} from './activity-content';
 import {ActivityResultsComponent} from './activity-results';
 import {
-  activityQuestions, bringQuestionsIntoRoom, closeActivity, deleteRoomDraft, publishActivity, publishActivityForm, publishActivityResult,
-  reopenActivity, repliesToQuestion, republishActivity, reorderRoomDrafts, saveRoomDraft, setProgressVisibility, summarizeReplies, usedDraftIds,
+  activityQuestions, bringQuestionsIntoRoom, closeActivity, deleteRoomDraft, endResultDisplay, publishActivity, publishActivityForm, publishActivityResult,
+  reopenActivity, repliesToQuestion, republishActivity, reorderRoomDrafts, resultDisplayEnded, saveRoomDraft, setProgressVisibility, summarizeReplies, usedDraftIds,
   watchCurrentActivityId, watchProgressBaseline, watchPublishedActivities, watchReplies, watchRoomDrafts, type ActivityResponses, type PublishedActivities, type PublishedActivity
 } from './activity-session';
 import {errorText} from './firebase';
@@ -44,6 +44,8 @@ export class RoomActivitiesComponent {
   readonly progressEnabled = signal(false);
   readonly labels = activityLabels;
   readonly maxSetQuestions = maxSetQuestions;
+  readonly ratingMaximum = ratingMaximum;
+  readonly ratingUnit = ratingUnit;
   readonly locked = computed(() => this.pending() || this.disabled() || !this.connected());
   readonly list = computed(() => orderedDrafts(this.drafts()));
   readonly used = computed(() => usedDraftIds(this.published()));
@@ -52,6 +54,16 @@ export class RoomActivitiesComponent {
   readonly canPublish = computed(() => this.phase() === 'active' && (!this.currentId() || !!this.current()?.closedAt));
   readonly displayedId = computed(() => this.detail() === 'round' ? this.viewId() || this.currentId() : null);
   readonly displayed = computed<PublishedActivity | null>(() => this.published()[this.displayedId() ?? ''] ?? null);
+  readonly displayEnded = computed(() => {
+    const round = this.displayed();
+    return !!round && resultDisplayEnded(round);
+  });
+  readonly resultActionLabel = computed(() => {
+    if (this.displayedId() !== this.currentId()) return '儲存結果紀錄';
+    if (this.displayEnded()) return '再次公布結果';
+    const round = this.displayed();
+    return round?.result || round?.formResult ? '更新公布內容' : '公布結果';
+  });
   readonly reissueSource = computed(() => this.published()[this.displayed()?.reissuedFrom ?? '']);
   readonly resultShowsAnswer = computed(() => {
     const round = this.displayed();
@@ -69,7 +81,7 @@ export class RoomActivitiesComponent {
       const order = Math.min(...questions.map(item => this.drafts()[item.id]?.order ?? Number.MAX_SAFE_INTEGER));
       return {id, order, title: round.form?.title ?? round.question?.prompt,
         caption: round.form ? '表單' : this.labels[questions[0].question.kind],
-        status: current ? '作答中' : round.result || round.formResult ? '已公布結果' : '已發布', published: true, open: current,
+        status: current ? '作答中' : resultDisplayEnded(round) ? '已結束公布' : round.result || round.formResult ? '已公布結果' : '已發布', published: true, open: current,
         reopened: !!round.resumedAt, reissued: !!round.reissuedFrom};
     });
     return [...pending, ...published].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
@@ -88,7 +100,8 @@ export class RoomActivitiesComponent {
         result: released ?? summarizeReplies(item.question, replies, false, this.submissionCount()),
         lines: Object.entries(replies).map(([id, reply]) => ({
           id, name: names.get(id) ?? '參與者',
-          value: item.question.options?.[reply.value] ?? (item.question.kind === 'checkin' ? '已簽到' : reply.value),
+          value: item.question.kind === 'rating' ? (item.question.options?.[reply.value] ?? reply.value) + ' ' + ratingUnit(item.question)
+            : item.question.options?.[reply.value] ?? (item.question.kind === 'checkin' ? '已簽到' : reply.value),
           score: source?.kind === 'quiz' ? (reply.value === source.correct ? source.points : 0) : undefined
         }))
       };
@@ -261,7 +274,16 @@ export class RoomActivitiesComponent {
 
   async release(): Promise<void> {
     const id = this.displayedId();
-    if (id) await this.run(() => publishActivityResult(this.database(), this.roomId(), id, this.revealAnswer()));
+    const showAgain = id === this.currentId() && this.displayEnded();
+    if (id) await this.run(() => publishActivityResult(this.database(), this.roomId(), id, this.revealAnswer(), showAgain));
+  }
+
+  async endDisplay(): Promise<void> {
+    const id = this.displayedId();
+    const round = this.displayed();
+    if (!id || id !== this.currentId() || !round?.closedAt || this.phase() !== 'active') return;
+    const {closedAt} = round;
+    await this.run(() => endResultDisplay(this.database(), this.roomId(), id, closedAt));
   }
 
   private readonly report = (reason: unknown) => this.error.set(errorText(reason));

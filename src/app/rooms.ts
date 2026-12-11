@@ -18,6 +18,8 @@ import {
 
 export type AccessMode = 'visitor' | 'google';
 export type Phase = 'waiting' | 'active' | 'ended';
+export type OnlineCountScreen = 'projection' | 'waiting';
+export type OnlineCountVisibility = Partial<Record<OnlineCountScreen, boolean>>;
 
 export interface RoomInfo {
   title: string;
@@ -178,7 +180,15 @@ export function displayRoomMembers(members: Record<string, Member>): DisplayMemb
 }
 
 export function watchOnline(db: Database, id: string, receive: (count: number) => void, error: (reason: Error) => void): Unsubscribe {
-  return onValue(ref(db, roomPath(id) + '/presence'), snap => receive(snap.size), error);
+  return onValue(ref(db, roomPath(id) + '/onlineSeats'), snap => receive(snap.size), error);
+}
+
+export function watchOnlineVisibility(db: Database, id: string, receive: (value: OnlineCountVisibility) => void, error: (reason: Error) => void): Unsubscribe {
+  return onValue(ref(db, roomPath(id) + '/onlineVisibility'), snap => receive(snap.val() ?? {}), error);
+}
+
+export function setOnlineVisibility(db: Database, id: string, screen: OnlineCountScreen, visible: boolean): Promise<void> {
+  return set(ref(db, roomPath(id) + '/onlineVisibility/' + screen), visible);
 }
 
 export function watchSheetArchive(db: Database, id: string, receive: (value: SheetArchive | null) => void, error: (reason: Error) => void): Unsubscribe {
@@ -289,17 +299,37 @@ export function watchConnection(db: Database, receive: (connected: boolean) => v
   return onValue(ref(db, '.info/connected'), snap => receive(snap.val() === true));
 }
 
+// Give all connections for one member the same room-specific key without putting their UID on the shared presence list.
+async function getPresenceKey(db: Database, id: string, uid: string): Promise<string> {
+  const room = ref(db, roomPath(id));
+  const binding = ref(db, roomPath(id) + '/presenceKeys/' + uid);
+  const existing = await get(binding);
+  if (existing.exists()) return existing.val();
+  const key = crypto.randomUUID().replaceAll('-', '');
+  try {
+    await update(room, {['presenceKeys/' + uid]: key, ['presenceOwners/' + key]: uid});
+    return key;
+  } catch (reason) {
+    // A second device may have claimed the seat after our first read.
+    const saved = await get(binding);
+    if (saved.exists()) return saved.val();
+    throw reason;
+  }
+}
+
 export function trackPresence(db: Database, id: string, uid: string, error: (reason: unknown) => void): () => void {
   let stopped = false;
   let epoch = 0;
-  const parent = ref(db, roomPath(id) + '/presence/' + uid);
+  let key: string | undefined;
   let entry: ReturnType<typeof push> | undefined;
   const unsubscribe = watchConnection(db, async connected => {
     const current = ++epoch;
     if (!connected || stopped) return;
-    const connection = push(parent);
-    entry = connection;
     try {
+      key ??= await getPresenceKey(db, id, uid);
+      if (stopped || current !== epoch) return;
+      const connection = push(ref(db, roomPath(id) + '/onlineSeats/' + key));
+      entry = connection;
       await onDisconnect(connection).remove();
       if (!stopped && current === epoch) {
         await set(connection, true);

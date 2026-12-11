@@ -5,13 +5,14 @@ import {onAuthStateChanged} from 'firebase/auth';
 import {get, ref} from 'firebase/database';
 import {toDataURL} from 'qrcode';
 import {AudienceActivityComponent} from './audience-activity';
+import {OnlineCountComponent} from './online-count';
 import {loadSettings, makeRoomKey} from './config';
 import {connectProject, errorText, type ProjectSession} from './firebase';
 import {checkOwner, phaseLabel, roomPath, roomToken, watchInvite, watchRoomState, type RoomState} from './rooms';
 
 @Component({
   selector: 'class-pulse-projection',
-  imports: [AudienceActivityComponent, RouterLink],
+  imports: [AudienceActivityComponent, OnlineCountComponent, RouterLink],
   templateUrl: './projection.html'
 })
 export class ProjectionComponent {

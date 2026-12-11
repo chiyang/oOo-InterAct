@@ -1,14 +1,14 @@
-<ng-template #optionContent let-label="label" let-ratio="ratio">
+<ng-template #optionContent let-label="label" let-ratio="ratio" let-scoreUnit="scoreUnit">
   <span class="option-progress-copy">
     <span class="option-progress-label">
-      <span>{{ label }}</span>
-      @if (ratio) { <small>{{ ratio.count }} 票 · {{ ratio.percent }}%</small> }
+      <span>{{ label }}{{ scoreUnit ? ' ' + scoreUnit : '' }}</span>
+      @if (ratio) { <small>{{ ratio.count }} {{ scoreUnit ? '人' : '票' }} · {{ ratio.percent }}%</small> }
     </span>
     @if (ratio) { <progress class="answer-progress-bar" [value]="ratio.percent" max="100" aria-hidden="true"></progress> }
   </span>
 </ng-template>
 
-@if (activity(); as current) {
+@if (!displayEnded() && activity(); as current) {
   <section class="audience-activity" [class.projected-activity]="projection()" aria-label="目前活動">
     <div class="detail-heading">
       <p class="eyebrow">{{ current.question ? labels[current.question.kind] : '課堂表單 · ' + questions().length + ' 題' }}</p>
@@ -31,6 +31,9 @@
     <form class="activity-response" [class.form-response]="!!current.form" (ngSubmit)="submit()">
       @for (item of questions(); track item.id; let index = $index) {
         @let ratios = optionRatios()[item.id];
+        @let scoreUnit = item.question.kind === 'rating' ? ratingUnit(item.question) : undefined;
+        @let stars = scoreUnit === '星';
+        @let saved = savedAnswer(item.id);
         <section class="audience-question">
           @if (current.form) {
             <h3 class="activity-prompt">{{ index + 1 }}. {{ item.question.prompt }}</h3>
@@ -40,12 +43,21 @@
           }
           @if (canAnswer() && canChange(item.id, item.question.kind)) {
             @if (item.options.length) {
-              <fieldset [disabled]="readOnly()" [attr.aria-label]="'第 ' + (index + 1) + ' 題的選項'">
+              <fieldset [disabled]="readOnly()" [class.rating-scale]="!!scoreUnit"
+                [attr.aria-label]="'第 ' + (index + 1) + ' 題的' + (scoreUnit ? '評分' : '選項')">
                 @for (option of item.options; track option[0]) {
-                  <label class="response-choice">
+                  <label class="response-choice" [class.rating-choice]="!!scoreUnit" [class.star-choice]="stars">
                     <input type="radio" [name]="item.id" [attr.name]="item.id" [value]="option[0]"
+                      [attr.aria-label]="stars ? option[1] + ' 星' : null"
                       [ngModel]="answers()[item.id]" (ngModelChange)="chooseAnswer(item.id, $event)">
-                    <ng-container [ngTemplateOutlet]="optionContent" [ngTemplateOutletContext]="{label: option[1], ratio: ratios?.[option[0]]}" />
+                    @if (stars) {
+                      @let selected = answers()[item.id];
+                      @let filled = selected && option[0] <= selected;
+                      <span class="rating-star" [class.filled]="filled" aria-hidden="true">{{ filled ? '★' : '☆' }}</span>
+                    } @else {
+                      <ng-container [ngTemplateOutlet]="optionContent"
+                        [ngTemplateOutletContext]="{label: option[1], ratio: ratios?.[option[0]], scoreUnit}" />
+                    }
                   </label>
                 }
               </fieldset>
@@ -60,17 +72,24 @@
                   (ngModelChange)="chooseAnswer(item.id, $event ? 'present' : '')">簽到
               </label>
             }
-          } @else if (canAnswer() && savedAnswer(item.id)) {
+          } @else if (scoreUnit && saved) {
+            <p class="muted">你的評分 {{ item.question.options?.[saved.value] }} / {{ ratingMaximum(item.question) }} {{ scoreUnit }}</p>
+          } @else if (canAnswer() && saved) {
             <p class="muted">已作答，原回覆保留</p>
           } @else if (projection() && !ratios && !resultFor(item.id) && item.options.length) {
-            <ul class="activity-counts">
-              @for (option of item.options; track option[0]) { <li>{{ option[1] }}</li> }
-            </ul>
+            @if (scoreUnit) {
+              <p class="muted">評分量表 1–{{ ratingMaximum(item.question) }} {{ scoreUnit }}</p>
+            } @else {
+              <ul class="activity-counts">
+                @for (option of item.options; track option[0]) { <li>{{ option[1] }}</li> }
+              </ul>
+            }
           }
-          @if (ratios && (!canAnswer() || !canChange(item.id, item.question.kind))) {
-            <ul class="live-option-list" aria-label="即時答案比例">
+          @if (ratios && (stars || !canAnswer() || !canChange(item.id, item.question.kind))) {
+            <ul class="live-option-list" [class.rating-scale]="!!scoreUnit" [attr.aria-label]="scoreUnit ? '即時評分分布' : '即時答案比例'">
               @for (option of item.options; track option[0]) {
-                <li><ng-container [ngTemplateOutlet]="optionContent" [ngTemplateOutletContext]="{label: option[1], ratio: ratios[option[0]]}" /></li>
+                <li><ng-container [ngTemplateOutlet]="optionContent"
+                  [ngTemplateOutletContext]="{label: option[1], ratio: ratios[option[0]], scoreUnit}" /></li>
               }
             </ul>
           }
@@ -103,6 +122,8 @@
     @if (current.formResult) { <p class="muted">{{ current.formResult.total }} 人已送出表單</p> }
     @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
   </section>
+} @else if (active() && (id() === null || displayEnded())) {
+  <p class="audience-waiting" role="status">等候下一題</p>
 } @else if (error()) {
   <p class="notice error" role="alert">{{ error() }}</p>
 }

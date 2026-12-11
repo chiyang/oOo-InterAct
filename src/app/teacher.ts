@@ -36,15 +36,19 @@ import {
   phaseLabel,
   reopenRoom,
   roomToken,
+  setOnlineVisibility,
   watchConnection,
   watchInvite,
   watchMembers,
   watchOnline,
+  watchOnlineVisibility,
   watchRoomIndex,
   watchRoomState,
   watchSheetArchive,
   type AccessMode,
   type DisplayMember,
+  type OnlineCountScreen,
+  type OnlineCountVisibility,
   type RoomInfo,
   type RoomState,
   type SheetArchive
@@ -99,6 +103,7 @@ export class TeacherComponent {
   readonly selected = signal<RoomListEntry | null>(null);
   readonly state = signal<RoomState | null>(null);
   readonly online = signal(0);
+  readonly onlineVisibility = signal<OnlineCountVisibility | null>(null);
   readonly members = signal<DisplayMember[]>([]);
   readonly sheetArchive = signal<SheetArchive | null>(null);
   readonly sheetCurrent = computed(() => archiveIsCurrent(this.sheetArchive(), this.state()));
@@ -281,6 +286,7 @@ export class TeacherComponent {
       watchRoomState(session.db, id, value => this.state.set(value), reportError),
       watchMembers(session.db, id, members => this.members.set(displayRoomMembers(members)), reportError),
       watchOnline(session.db, id, count => this.online.set(count), reportError),
+      watchOnlineVisibility(session.db, id, value => this.onlineVisibility.set(value), reportError),
       watchSheetArchive(session.db, id, value => this.sheetArchive.set(value), reportError)
     ];
     try {
@@ -316,6 +322,21 @@ export class TeacherComponent {
     const room = this.selected();
     if (!session || !room) return;
     await this.run(phase, () => changePhase(session.db, room.id, phase));
+  }
+
+  async changeOnlineVisibility(screen: OnlineCountScreen, checkbox: HTMLInputElement): Promise<void> {
+    const room = this.selected();
+    const session = this.session;
+    if (!room || !session) return;
+    await this.run('onlineVisibility', async () => {
+      try {
+        await setOnlineVisibility(session.db, room.id, screen, checkbox.checked);
+      } catch (reason) {
+        if (/permission.denied/i.test(String(reason))) throw new Error('無法儲存人數設定。請從設定指南複製最新版資料庫規則，在 Firebase 發布後重試。');
+        throw reason;
+      }
+    });
+    if (this.selected() === room) checkbox.checked = this.onlineVisibility()?.[screen] === true;
   }
 
   async reopenSelectedRoom(): Promise<void> {
@@ -460,6 +481,7 @@ export class TeacherComponent {
     this.state.set(null);
     this.members.set([]);
     this.online.set(0);
+    this.onlineVisibility.set(null);
     this.sheetArchive.set(null);
     this.roomKey.set('');
     this.inviteUrl.set('');

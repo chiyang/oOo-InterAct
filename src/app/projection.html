@@ -5,7 +5,12 @@
       <h1>{{ title() || '活動投影' }}</h1>
     </div>
     @if (state(); as current) {
-      <p class="status-pill" [class.live]="current.phase === 'active'"><span></span>{{ labels[current.phase] }}</p>
+      <div class="actions projection-status">
+        @if (current.phase !== 'ended' && context(); as room) {
+          <class-pulse-online-count [database]="room.db" [roomId]="room.roomId" screen="projection" />
+        }
+        <p class="status-pill" [class.live]="current.phase === 'active'"><span></span>{{ labels[current.phase] }}</p>
+      </div>
     }
   </div>
   @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }

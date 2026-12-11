@@ -14,6 +14,23 @@
     <label>題目
       <textarea name="prompt" [(ngModel)]="prompt" rows="2" maxlength="1000" required></textarea>
     </label>
+    @if (kind === 'rating') {
+      <div class="activity-fields">
+        <label>評分樣式
+          <select name="ratingDisplay" [(ngModel)]="ratingDisplay">
+            <option value="numbers">數字</option>
+            <option value="stars">星星</option>
+          </select>
+        </label>
+        <label>評分量表
+          <select name="maximumRating" [(ngModel)]="maximumRating">
+            @for (maximum of ratingScales; track maximum) {
+              <option [ngValue]="maximum">1–{{ maximum }} {{ ratingDisplay === 'stars' ? '星' : '分' }}</option>
+            }
+          </select>
+        </label>
+      </div>
+    }
     @if (kind === 'poll' || kind === 'quiz') {
       <div class="activity-options">
         @for (option of options; track $index; let index = $index) {

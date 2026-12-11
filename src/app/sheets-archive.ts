@@ -1,5 +1,5 @@
 import {get, ref, runTransaction, serverTimestamp, type Database} from 'firebase/database';
-import {activityLabels} from './activity-content';
+import {activityLabels, ratingMaximum, ratingUnit} from './activity-content';
 import {activityQuestions, repliesToQuestion} from './activity-session';
 import {findCourse} from './courses';
 import {DriveError, DriveSession, type SheetTable} from './drive';
@@ -50,14 +50,16 @@ export function activityTables(source: Awaited<ReturnType<typeof readRoomRecords
       const responses = Object.entries(repliesToQuestion(source.replies[id] ?? {}, item.id));
       agenda.rows.push([
         number, activityLabels[question.kind], question.prompt,
-        Object.entries(question.options ?? {}).map(([key, label]) => key.toUpperCase() + '. ' + label).join('\n'),
+        question.kind === 'rating' ? '1–' + ratingMaximum(question) + ' ' + ratingUnit(question)
+          : Object.entries(question.options ?? {}).map(([key, label]) => key.toUpperCase() + '. ' + label).join('\n'),
         question.options?.[settings?.correct ?? ''] ?? '', settings?.points ?? '', activity.form?.seconds ?? question.seconds,
         formatTime(activity.openedAt), formatTime(activity.closedAt ?? source.state.endedAt), responses.length, activity.form?.title ?? '',
         formatTime(activity.resumedAt)
       ]);
       for (const [uid, response] of responses) {
         const member = members.get(uid);
-        const value = question.options?.[response.value] ?? (question.kind === 'checkin' ? '已簽到' : response.value);
+        const selected = question.options?.[response.value];
+        const value = question.kind === 'rating' && selected ? Number(selected) : selected ?? (question.kind === 'checkin' ? '已簽到' : response.value);
         const score = question.kind === 'quiz' && settings ? (response.value === settings.correct ? settings.points ?? 0 : 0) : '';
         replies.rows.push([number, member?.label ?? '', member?.displayCode ?? '', value, score, formatTime(response.receivedAt), member?.email ?? '']);
       }

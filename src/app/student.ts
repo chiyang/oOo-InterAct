@@ -2,6 +2,7 @@ import {Component, DestroyRef, inject, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {ActivatedRoute, RouterLink} from '@angular/router';
 import {AudienceActivityComponent} from './audience-activity';
+import {OnlineCountComponent} from './online-count';
 import {readRoomKey, type InvitationKey} from './config';
 import {connectProject, errorText, signInGoogle, visitorUser, type ProjectSession} from './firebase';
 import {
@@ -20,7 +21,7 @@ import {
 
 @Component({
   selector: 'class-pulse-student',
-  imports: [FormsModule, RouterLink, AudienceActivityComponent],
+  imports: [FormsModule, RouterLink, AudienceActivityComponent, OnlineCountComponent],
   templateUrl: './student.html'
 })
 export class StudentComponent {

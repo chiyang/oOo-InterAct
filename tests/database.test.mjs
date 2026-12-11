@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {after, before, test} from 'node:test';
 import {assertFails, assertSucceeds, initializeTestEnvironment} from '@firebase/rules-unit-testing';
-import {get, increment, ref, remove, serverTimestamp, set, update} from 'firebase/database';
+import {get, goOffline, increment, onValue, ref, remove, serverTimestamp, set, update} from 'firebase/database';
+import {bankPath, ratingOptions} from '../src/app/activity-content.ts';
+import {
+  closeActivity, endResultDisplay, publishActivity, publishActivityForm, publishActivityResult, reopenActivity, resultDisplayEnded,
+  reviseActivityForm, submitActivityResponse
+} from '../src/app/activity-session.ts';
+import {saveBankQuestion, saveCategory, saveQuestionSet} from '../src/app/question-bank.ts';
+import {createRoom, setOnlineVisibility, trackPresence} from '../src/app/rooms.ts';
 
 const projectId = 'demo-classpulse-rules';
 const [host, port] = (process.env.FIREBASE_DATABASE_EMULATOR_HOST ?? '127.0.0.1:9000').split(':');
@@ -64,9 +71,27 @@ function join(db, room, uid, options = {}) {
   });
 }
 
+function bindPresenceKey(db, item, uid, key) {
+  return update(ref(db, roomPath(item)), {['presenceKeys/' + uid]: key, ['presenceOwners/' + key]: uid});
+}
+
+function waitForSeats(db, path, people, connections) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { stop(); reject(new Error('Timed out waiting for ' + people + ' online / ' + connections + ' connections')); }, 8000);
+    const stop = onValue(ref(db, path), snap => {
+      const seats = Object.values(snap.val() ?? {});
+      if (seats.length !== people || seats.reduce((sum, seat) => sum + Object.keys(seat).length, 0) !== connections) return;
+      clearTimeout(timer);
+      resolve(snap);
+      queueMicrotask(() => stop());
+    }, reason => { clearTimeout(timer); reject(reason); });
+  });
+}
+
 test('room creation, private ownership, invitation, own seat, presence and lifecycle', async () => {
   const item = room('a', 'visitor');
-  const connection = roomPath(item) + '/presence/visitor/' + 'x'.repeat(20);
+  const key = 'a'.repeat(32);
+  const connection = roomPath(item) + '/onlineSeats/' + key + '/' + 'x'.repeat(20);
   await assertFails(open(student, item));
   await assertFails(set(ref(student, base + '/ownerUid'), 'student'));
   await assertSucceeds(open(owner, item));
@@ -82,6 +107,7 @@ test('room creation, private ownership, invitation, own seat, presence and lifec
   assert.equal(seat.child('label').val(), '第二組 🧪');
   assert.equal(seat.child('email').exists(), false);
   await assertFails(join(visitor, item, 'visitor'));
+  await assertSucceeds(bindPresenceKey(visitor, item, 'visitor', key));
   await assertSucceeds(set(ref(visitor, connection), true));
   await assertFails(get(ref(visitor, roomPath(item) + '/members')));
   await assertFails(get(ref(visitor, sheetArchivePath(item))));
@@ -104,6 +130,52 @@ test('a named room requires verified Google identity and records the real email'
   await assertFails(join(student, item, 'student', {email: 'other@example.com'}));
   await assertSucceeds(join(student, item, 'student', {email: 'student@example.com'}));
   assert.equal((await get(ref(student, seatPath(item, 'student')))).child('email').val(), 'student@example.com');
+});
+
+test('online count has independent displays and counts one named member until their last connection leaves', async t => {
+  const item = {id: '63'.repeat(16), token: 'f3'.repeat(16), mode: 'google', title: 'Attendance'};
+  const path = roomPath(item);
+  const seats = path + '/onlineSeats';
+  const firstAccount = 'student@example.com';
+  const secondDevice = env.authenticatedContext('student', google(firstAccount)).database();
+  const other = env.authenticatedContext('another-student', google('another@example.com')).database();
+  await open(owner, item);
+  await join(student, item, 'student', {email: firstAccount});
+  await join(other, item, 'another-student', {email: 'another@example.com'});
+  await assertFails(get(ref(student, seats)));
+  await assertFails(setOnlineVisibility(student, item.id, 'waiting', true));
+  await setOnlineVisibility(owner, item.id, 'projection', true);
+  await assertFails(get(ref(student, seats)));
+  await setOnlineVisibility(owner, item.id, 'waiting', true);
+  await setOnlineVisibility(owner, item.id, 'projection', false);
+  assert.deepEqual((await get(ref(student, path + '/onlineVisibility'))).val(), {waiting: true, projection: false});
+  await assertFails(get(ref(publicDb, seats)));
+  await assertFails(get(ref(visitor, seats)));
+  const errors = [];
+  const stopFirst = trackPresence(student, item.id, 'student', reason => errors.push(reason));
+  const stopSecond = trackPresence(secondDevice, item.id, 'student', reason => errors.push(reason));
+  const stopOther = trackPresence(other, item.id, 'another-student', reason => errors.push(reason));
+  t.after(() => { stopFirst(); stopSecond(); stopOther(); });
+  const present = await waitForSeats(student, seats, 2, 3);
+  const otherKey = (await get(ref(other, path + '/presenceKeys/another-student'))).val();
+  assert.ok(Object.keys(present.val()).every(key => /^[a-f0-9]{32}$/.test(key)));
+  await assertFails(get(ref(student, path + '/members')));
+  await assertFails(get(ref(student, path + '/presenceOwners/' + otherKey)));
+  await assertFails(get(ref(student, path + '/presenceKeys/another-student')));
+  await assertFails(bindPresenceKey(student, item, 'student', 'c'.repeat(32)));
+  await assertFails(set(ref(student, seats + '/' + otherKey + '/' + 'x'.repeat(20)), true));
+  goOffline(secondDevice);
+  await waitForSeats(student, seats, 2, 2);
+  stopFirst();
+  await waitForSeats(other, seats, 1, 1);
+  await setOnlineVisibility(owner, item.id, 'waiting', false);
+  await assertFails(get(ref(other, seats)));
+  await setOnlineVisibility(owner, item.id, 'waiting', true);
+  stopOther();
+  await waitForSeats(student, seats, 0, 0);
+  await update(ref(owner, path + '/state'), {phase: 'active', startedAt: serverTimestamp()});
+  await assertFails(get(ref(student, seats)));
+  assert.deepEqual(errors, []);
 });
 
 test('Courses can group rooms, with private and stable Drive folder and Sheets references', async () => {
@@ -145,10 +217,12 @@ test('only the owner can delete a room and its whole record in one write', async
   const item = room('e', 'visitor');
   const index = base + '/roomIndex/' + item.id;
   const deleted = base + '/deletedRooms/' + item.id;
-  const connection = roomPath(item) + '/presence/visitor/' + 'x'.repeat(20);
+  const key = 'e'.repeat(32);
+  const connection = roomPath(item) + '/onlineSeats/' + key + '/' + 'x'.repeat(20);
   const paths = {[roomPath(item)]: null, [invitePath(item)]: null, [index]: null, [deleted]: true};
   await assertSucceeds(open(owner, item));
   await assertSucceeds(join(visitor, item, 'visitor'));
+  await assertSucceeds(bindPresenceKey(visitor, item, 'visitor', key));
   await assertSucceeds(set(ref(visitor, connection), true));
   await assertFails(update(ref(student), paths));
   await assertFails(update(ref(visitor), paths));
@@ -217,15 +291,86 @@ test('activity bank copies private drafts and gates publication, replies, timing
   await assertSucceeds(set(ref(owner, published(quizId) + '/closedAt'), serverTimestamp()));
   result.basedOnClose = (await get(ref(owner, published(quizId) + '/closedAt'))).val();
   await assertFails(send(visitor, quizId, 'a'));
+  await assertFails(endResultDisplay(owner, item.id, quizId, result.basedOnClose));
   await assertSucceeds(set(ref(owner, published(quizId) + '/result'), result));
   assert.deepEqual((await assertSucceeds(get(ref(visitor, published(quizId) + '/result')))).val(), result);
+  await assertFails(endResultDisplay(visitor, item.id, quizId, result.basedOnClose));
+  await assertFails(endResultDisplay(owner, item.id, quizId, result.basedOnClose - 1));
+  await assertSucceeds(endResultDisplay(owner, item.id, quizId, result.basedOnClose));
+  const hidden = (await get(ref(visitor, published(quizId)))).val();
+  assert.ok(resultDisplayEnded(hidden));
+  assert.deepEqual(hidden.result, result);
+  assert.equal((await get(ref(visitor, reply(quizId)))).child('value').val(), 'b');
+  await assertSucceeds(publishActivityResult(owner, item.id, quizId, true, true));
+  assert.equal(resultDisplayEnded((await get(ref(visitor, published(quizId)))).val()), false);
+  await assertSucceeds(endResultDisplay(owner, item.id, quizId, result.basedOnClose));
 
   await assertSucceeds(publish(owner, pollId, poll));
+  await assertFails(endResultDisplay(owner, item.id, quizId, result.basedOnClose));
+  assert.equal(resultDisplayEnded((await get(ref(visitor, published(pollId)))).val()), false);
   const other = env.authenticatedContext('other', provider('anonymous')).database();
   await assertSucceeds(join(other, item, 'other'));
   await new Promise(resolve => setTimeout(resolve, 1150));
   await assertFails(send(other, pollId, 'a', 'other'));
   await assertSucceeds(update(ref(owner, room + '/state'), {phase: 'ended', endedAt: serverTimestamp()}));
+});
+
+test('numeric and star ratings keep their settings in the bank, single rounds and forms', async () => {
+  const item = {id: '42'.repeat(16), token: '24'.repeat(16), mode: 'visitor', title: 'Rating scales'};
+  const path = roomPath(item);
+  const [single, first, second] = ['11', '22', '33'].map(pair => pair.repeat(16));
+  const shortScale = {kind: 'rating', prompt: 'Rate the activity', seconds: 0, options: ratingOptions(5), ratingDisplay: 'numbers'};
+  const longScale = {...shortScale, prompt: 'Rate the pace', options: ratingOptions(10), ratingDisplay: 'stars'};
+  const categoryId = await saveCategory(owner, 'Feedback');
+  const bankQuestion = {categoryId, ...shortScale};
+  await assertFails(set(ref(owner, bankPath + '/questions/' + single), {...bankQuestion, options: {...shortScale.options, r06: '6'}}));
+  await assertFails(set(ref(owner, bankPath + '/questions/' + single), {...bankQuestion, options: {...shortScale.options, r02: '3'}}));
+  await assertFails(set(ref(owner, bankPath + '/questions/' + single), {...bankQuestion, ratingDisplay: 'other'}));
+  await saveBankQuestion(owner, bankQuestion, single);
+  await saveBankQuestion(owner, {...bankQuestion, ...longScale}, first);
+  await saveBankQuestion(owner, bankQuestion, second);
+  const questionSetId = await saveQuestionSet(owner, {name: 'Session feedback', questionIds: [single, first, second]});
+  await createRoom(owner, {...item, identity: item, questionSetId});
+  await join(visitor, item, 'visitor');
+  await set(ref(owner, path + '/progressMemberBaseline'), 0);
+  await update(ref(owner, path + '/state'), {phase: 'active', startedAt: serverTimestamp()});
+
+  const roundPath = id => path + '/published/' + id;
+  const ownReply = id => ref(visitor, path + '/replies/' + id + '/visitor');
+  const round = id => get(ref(visitor, roundPath(id))).then(snapshot => snapshot.val());
+  await assertFails(update(ref(owner), {
+    [path + '/currentActivityId']: single,
+    [roundPath(single)]: {question: {...shortScale, options: ratingOptions(10)}, openedAt: serverTimestamp()}
+  }));
+  await assertFails(update(ref(owner), {
+    [path + '/currentActivityId']: single,
+    [roundPath(single)]: {question: {...shortScale, ratingDisplay: 'stars'}, openedAt: serverTimestamp()}
+  }));
+  await publishActivity(owner, item.id, single);
+  const published = await round(single);
+  assert.deepEqual(published.question, shortScale);
+  const submit = (value, previous) => submitActivityResponse(visitor, item.id, single, 'visitor', value, published, previous);
+  await assertFails(submit('r10', null));
+  await submit('r05', null);
+  await submit('r02', (await get(ownReply(single))).val());
+  assert.deepEqual((await get(ref(visitor, path + '/optionCounts/' + single + '/' + single))).val(), {r02: 1, r05: 0});
+  await closeActivity(owner, item.id, single);
+  await publishActivityResult(owner, item.id, single, false);
+  assert.deepEqual((await round(single)).result.counts, {r01: 0, r02: 1, r03: 0, r04: 0, r05: 0});
+
+  await publishActivityForm(owner, item.id, [first, second], 'Feedback form', 0);
+  const formId = (await get(ref(visitor, path + '/currentActivityId'))).val();
+  const form = await round(formId);
+  assert.deepEqual(form.form.questions[first].question, longScale);
+  await assertFails(submitActivityResponse(visitor, item.id, formId, 'visitor', {[second]: 'r06'}, form, null));
+  await submitActivityResponse(visitor, item.id, formId, 'visitor', {[first]: 'r10', [second]: 'r01'}, form, null);
+  await reviseActivityForm(visitor, item.id, formId, 'visitor', {[second]: 'r05'}, form, (await get(ownReply(formId))).val());
+  await closeActivity(owner, item.id, formId);
+  await publishActivityResult(owner, item.id, formId, false);
+  const results = (await round(formId)).formResult.questions;
+  assert.equal(results[first].counts.r10, 1);
+  assert.equal(results[second].counts.r01, 0);
+  assert.equal(results[second].counts.r05, 1);
 });
 
 test('form rounds allow editing until stopped, lock old answers on reopen, and give reprints new replies', async () => {
@@ -293,8 +438,13 @@ test('form rounds allow editing until stopped, lock old answers on reopen, and g
     [second]: {total: 0, audience: 1, counts: {a: 0, b: 0}, correct: 'b', points: 7}
   }};
   await assertSucceeds(set(ref(owner, roundPath(id) + '/formResult'), summary));
+  await assertSucceeds(endResultDisplay(owner, item.id, id, summary.basedOnClose));
+  const hiddenForm = (await get(ref(visitor, roundPath(id)))).val();
+  assert.ok(resultDisplayEnded(hiddenForm));
+  assert.deepEqual(hiddenForm.formResult, summary);
   await assertFails(send(late, id, 'late', {[first]: 'b'}));
-  await assertSucceeds(reopen(id));
+  await assertSucceeds(reopenActivity(owner, item.id, id));
+  assert.equal(resultDisplayEnded((await get(ref(visitor, roundPath(id)))).val()), false);
   assert.equal((await get(ref(visitor, roundPath(id) + '/formResult'))).exists(), false);
   await assertFails(revise(first, 'b', 'a'));
   await assertSucceeds(revise(second, 'a'));

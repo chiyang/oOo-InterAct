@@ -1,7 +1,10 @@
-export type ActivityKind = 'poll' | 'quiz' | 'checkin' | 'qa';
-export const activityLabels: Record<ActivityKind, string> = {poll: '投票', quiz: '測驗', checkin: '簽到', qa: '問答'};
+export type ActivityKind = 'poll' | 'quiz' | 'rating' | 'checkin' | 'qa';
+export const activityLabels: Record<ActivityKind, string> = {poll: '投票', quiz: '測驗', rating: '評分', checkin: '簽到', qa: '問答'};
 export const activityKinds = Object.keys(activityLabels) as ActivityKind[];
 export const optionKeys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+export const ratingScales = [5, 10] as const;
+export type RatingMaximum = typeof ratingScales[number];
+export type RatingDisplay = 'numbers' | 'stars';
 export const maxSetQuestions = 60;
 export const maxImageBytes = 96 * 1024;
 export const imagePattern = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
@@ -12,6 +15,7 @@ export interface PublicQuestion {
   options?: Record<string, string>;
   seconds: number;
   image?: string;
+  ratingDisplay?: RatingDisplay;
 }
 
 export interface Question extends PublicQuestion {
@@ -41,6 +45,21 @@ export interface RoomDraft {
 
 export type RoomDrafts = Record<string, RoomDraft>;
 
+export function ratingOptions(maximum: RatingMaximum): Record<string, string> {
+  return Object.fromEntries(Array.from({length: maximum}, (_, index) => {
+    const score = String(index + 1);
+    return ['r' + score.padStart(2, '0'), score];
+  }));
+}
+
+export function ratingMaximum(question: PublicQuestion): RatingMaximum {
+  return question.options?.['r10'] === '10' ? 10 : 5;
+}
+
+export function ratingUnit(question: PublicQuestion): '分' | '星' {
+  return question.ratingDisplay === 'stars' ? '星' : '分';
+}
+
 export function cleanName(value: string): string {
   const name = value.trim();
   if (!name || name.length > 100) throw new Error('請輸入 1 至 100 個字元的名稱。');
@@ -62,6 +81,10 @@ export function cleanQuestion(input: Question): Question {
     }
     question.options = Object.fromEntries(pairs);
   }
+  if (kind === 'rating') {
+    question.options = ratingOptions(ratingMaximum(input));
+    question.ratingDisplay = input.ratingDisplay ?? 'numbers';
+  }
   if (kind === 'quiz') {
     if (!correct || !question.options?.[correct]) throw new Error('請選擇標準答案。');
     if (points === undefined || !Number.isInteger(points) || points < 1 || points > 100) throw new Error('配分須為 1 至 100 的整數。');
@@ -82,8 +105,9 @@ export function copySetDrafts(bank: QuestionBank, setId: string): RoomDrafts {
 }
 
 export function publicQuestion(question: Question): PublicQuestion {
-  const {kind, prompt, options, seconds, image} = question;
-  return {kind, prompt, seconds, ...(options ? {options} : {}), ...(image ? {image} : {})};
+  const {kind, prompt, options, seconds, image, ratingDisplay} = question;
+  return {kind, prompt, seconds, ...(options ? {options} : {}), ...(image ? {image} : {}),
+    ...(kind === 'rating' ? {ratingDisplay: ratingDisplay ?? 'numbers'} : {})};
 }
 
 export function orderedDrafts(drafts: RoomDrafts): Array<RoomDraft & {id: string}> {

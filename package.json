@@ -8,7 +8,7 @@
     "start": "ng serve",
     "build": "ng build",
     "test": "node --import tsx --test tests/core.test.ts",
-    "test:rules": "node --test tests/database.test.mjs"
+    "test:rules": "node --import tsx --test tests/database.test.mjs"
   },
   "dependencies": {
     "@angular/common": "~21.2.0",

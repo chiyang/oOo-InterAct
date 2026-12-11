@@ -231,6 +231,15 @@
           <div><strong>{{ members().length }}</strong><span>累計加入</span></div>
         </div>
         @if (state(); as current) {
+          @if (current.phase !== 'ended') {
+            <div class="actions online-settings" role="group" aria-labelledby="online-settings-label">
+              <strong id="online-settings-label">顯示在線人數</strong>
+              <label class="activity-check"><input #projectedCount type="checkbox" [checked]="onlineVisibility()?.projection === true"
+                [disabled]="!!busy() || !connected() || !onlineVisibility()" (change)="changeOnlineVisibility('projection', projectedCount)">投影畫面</label>
+              <label class="activity-check"><input #waitingCount type="checkbox" [checked]="onlineVisibility()?.waiting === true"
+                [disabled]="!!busy() || !connected() || !onlineVisibility()" (change)="changeOnlineVisibility('waiting', waitingCount)">學員等候畫面</label>
+            </div>
+          }
           <div class="actions">
             @if (current.phase === 'waiting') {
               <button class="button primary" type="button" (click)="transition('active')" [disabled]="!!busy() || !connected()">開始房間</button>

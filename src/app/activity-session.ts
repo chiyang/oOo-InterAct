@@ -37,6 +37,7 @@ interface RoundTime {
   openedAt: number;
   resumedAt?: number;
   closedAt?: number;
+  hiddenResultForClose?: number;
   reissuedFrom?: string;
   trackResponses?: true;
   trackOptions?: true;
@@ -243,7 +244,8 @@ export async function reopenActivity(db: Database, roomId: string, id: string): 
   try {
     await update(ref(db), {
       [currentPath(roomId)]: id, [path + '/resumedAt']: serverTimestamp(), [path + '/closedAt']: null,
-      [path + '/result']: null, [path + '/formResult']: null
+      [path + '/result']: null, [path + '/formResult']: null,
+      ...(previous.hiddenResultForClose ? {[path + '/hiddenResultForClose']: null} : {})
     });
   } catch (error) {
     const [round, current] = await Promise.all([get(ref(db, path)), get(ref(db, currentPath(roomId)))]);
@@ -258,6 +260,14 @@ export async function closeActivity(db: Database, roomId: string, id: string): P
   } catch (error) {
     if (!(await get(closedAt)).exists()) throw error;
   }
+}
+
+export function resultDisplayEnded(round: PublishedActivity): boolean {
+  return round.closedAt !== undefined && round.hiddenResultForClose === round.closedAt;
+}
+
+export function endResultDisplay(db: Database, roomId: string, id: string, closedAt: number): Promise<void> {
+  return set(ref(db, publishedPath(roomId, id) + '/hiddenResultForClose'), closedAt);
 }
 
 export function summarizeReplies(question: Question, replies: Record<string, QuestionReply>, revealAnswer = false, audience?: number): ActivityResult {
@@ -276,7 +286,7 @@ export function summarizeReplies(question: Question, replies: Record<string, Que
   };
 }
 
-export async function publishActivityResult(db: Database, roomId: string, id: string, revealAnswer: boolean): Promise<void> {
+export async function publishActivityResult(db: Database, roomId: string, id: string, revealAnswer: boolean, showAgain = false): Promise<void> {
   const published = await get(ref(db, publishedPath(roomId, id)));
   const round: PublishedActivity | null = published.val();
   if (!round?.closedAt) throw new Error('請先停止作答。');
@@ -293,12 +303,10 @@ export async function publishActivityResult(db: Database, roomId: string, id: st
     if (!draft) throw new Error('找不到原題設定，請重新整理。');
     return summarizeReplies(draft.question, repliesToQuestion(replies, item.id), revealAnswer, round.form ? total : members?.size);
   });
-  if (round.form) {
-    const questions = Object.fromEntries(items.map((item, index) => [item.id, results[index]]));
-    await set(ref(db, publishedPath(roomId, id) + '/formResult'), {total, questions, basedOnClose: round.closedAt});
-  } else {
-    await set(ref(db, publishedPath(roomId, id) + '/result'), {...results[0], basedOnClose: round.closedAt});
-  }
+  const result = round.form
+    ? {formResult: {total, questions: Object.fromEntries(items.map((item, index) => [item.id, results[index]])), basedOnClose: round.closedAt}}
+    : {result: {...results[0], basedOnClose: round.closedAt}};
+  await update(ref(db, publishedPath(roomId, id)), {...result, ...(showAgain && resultDisplayEnded(round) ? {hiddenResultForClose: null} : {})});
 }
 
 function optionCountChanges(

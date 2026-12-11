@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {deleteApp} from 'firebase/app';
-import {copySetDrafts, publicQuestion, type QuestionBank} from '../src/app/activity-content';
+import {cleanQuestion, copySetDrafts, publicQuestion, ratingOptions, type QuestionBank} from '../src/app/activity-content';
 import {loadSettings, loadWorkspaceTab, makeRoomKey, parseFirebase, readRoomKey, saveSettings, saveWorkspaceTab} from '../src/app/config';
 import {DriveSession} from '../src/app/drive';
 import {connectProject} from '../src/app/firebase';
@@ -265,6 +265,23 @@ test('phase two Sheet includes published activities and scores as literal cells'
   ]);
   const agenda = batch.find(request => request['updateCells']?.start.sheetId === 2);
   assert.deepEqual(agenda?.['updateCells'].rows[1].values[2].userEnteredValue, {stringValue: '=quiz text'});
+});
+
+test('rating questions default to five points and archive ratings as numbers', () => {
+  const shortScale = cleanQuestion({kind: 'rating', prompt: ' Rate the session ', seconds: 0});
+  assert.deepEqual(Object.values(shortScale.options ?? {}), ['1', '2', '3', '4', '5']);
+  assert.equal(shortScale.ratingDisplay, 'numbers');
+  const question = cleanQuestion({...shortScale, options: ratingOptions(10), ratingDisplay: 'stars'});
+  const tables = activityTables({
+    room: {title: 'Feedback', mode: 'visitor', createdAt: 1},
+    state: {phase: 'ended', endedAt: 10},
+    members: [], participants: [],
+    drafts: {rating: {order: 0, question}},
+    published: {rating: {question: publicQuestion(question), openedAt: 4}},
+    replies: {rating: {participant: {value: 'r10', receivedAt: 5}}}
+  });
+  assert.deepEqual(tables[0].rows[1].slice(1, 6), ['評分', 'Rate the session', '1–10 星', '', '']);
+  assert.deepEqual(tables[1].rows[1].slice(3, 5), [10, '']);
 });
 
 test('form-round archive counts skipped answers and retains each supplemented response time', () => {

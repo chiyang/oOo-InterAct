@@ -1,7 +1,8 @@
 import {Component, effect, input, output, signal, untracked} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {
-  activityKinds, activityLabels, cleanQuestion, maxImageBytes, optionKeys, type ActivityKind, type Question
+  activityKinds, activityLabels, cleanQuestion, maxImageBytes, optionKeys, ratingMaximum, ratingOptions, ratingScales,
+  type ActivityKind, type Question, type RatingDisplay, type RatingMaximum
 } from './activity-content';
 
 @Component({
@@ -18,6 +19,7 @@ export class QuestionEditorComponent {
   readonly kinds = activityKinds;
   readonly labels = activityLabels;
   readonly optionKeys = optionKeys;
+  readonly ratingScales = ratingScales;
   readonly image = signal('');
   readonly error = signal('');
   readonly readingImage = signal(false);
@@ -28,6 +30,8 @@ export class QuestionEditorComponent {
   points = 1;
   correct = '';
   options = ['', ''];
+  maximumRating: RatingMaximum = 5;
+  ratingDisplay: RatingDisplay = 'numbers';
 
   constructor() {
     effect(() => {
@@ -40,7 +44,9 @@ export class QuestionEditorComponent {
       this.seconds = question?.seconds ?? 0;
       this.points = question?.points ?? 1;
       this.correct = question?.correct ?? '';
-      this.options = question?.options ? Object.values(question.options) : ['', ''];
+      this.options = question?.options && question.kind !== 'rating' ? Object.values(question.options) : ['', ''];
+      this.maximumRating = question?.kind === 'rating' ? ratingMaximum(question) : 5;
+      this.ratingDisplay = question?.ratingDisplay ?? 'numbers';
       this.image.set(question?.image ?? '');
       this.error.set('');
     });
@@ -86,7 +92,9 @@ export class QuestionEditorComponent {
         kind: this.kind,
         prompt: this.prompt,
         seconds: this.seconds,
-        options: Object.fromEntries(this.options.map((value, index) => [optionKeys[index], value])),
+        options: this.kind === 'rating' ? ratingOptions(this.maximumRating)
+          : Object.fromEntries(this.options.map((value, index) => [optionKeys[index], value])),
+        ratingDisplay: this.ratingDisplay,
         points: this.points,
         correct: this.correct,
         image: this.image()

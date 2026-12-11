@@ -13,7 +13,12 @@
     } @else if (member(); as seat) {
       <div class="student-status" aria-live="polite">
         @if (state(); as roomState) {
-          <p class="status-pill" [class.live]="roomState.phase === 'active'"><span></span>{{ phaseLabel[roomState.phase] }}</p>
+          <div class="actions">
+            <p class="status-pill" [class.live]="roomState.phase === 'active'"><span></span>{{ phaseLabel[roomState.phase] }}</p>
+            @if (roomState.phase === 'waiting' && activities(); as context) {
+              <class-pulse-online-count [database]="context.db" [roomId]="context.roomId" screen="waiting" />
+            }
+          </div>
           @if (roomState.phase === 'waiting') {
             <h2>已加入，等待開始</h2>
           } @else if (roomState.phase === 'active') {

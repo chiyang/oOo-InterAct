@@ -1,5 +1,6 @@
 import {Component, computed, effect, ElementRef, input, signal, viewChild} from '@angular/core';
-import type {PublicQuestion} from './activity-content';
+import {DecimalPipe} from '@angular/common';
+import {ratingMaximum, ratingUnit, type PublicQuestion} from './activity-content';
 import type {ActivityResult} from './activity-session';
 
 type Plotly = typeof import('plotly.js-basic-dist-min').default;
@@ -9,9 +10,15 @@ const chartText = (value: string) => value.replaceAll('&', '&amp;').replaceAll('
 
 @Component({
   selector: 'class-pulse-activity-results',
+  imports: [DecimalPipe],
   template: `
     <figure class="activity-results">
-      <figcaption>{{ result().total }} 份{{ question().kind === 'checkin' ? '簽到' : '回覆' }}</figcaption>
+      <figcaption>
+        @if (averageRating() !== null) {
+          <strong class="rating-average">平均 {{ averageRating() | number:'1.0-2' }} / {{ maximumRating() }} {{ ratingUnit(question()) }}</strong><span aria-hidden="true"> · </span>
+        }
+        {{ result().total }} 份{{ question().kind === 'checkin' ? '簽到' : '回覆' }}
+      </figcaption>
       <div #plot class="result-plot" [hidden]="plotFailed()" role="img" aria-label="作答結果直立柱狀圖"></div>
       <details class="result-data" [open]="plotFailed()">
         <summary>數據明細</summary>
@@ -38,6 +45,17 @@ export class ActivityResultsComponent {
   private readonly theme = signal(0);
   private library?: Plotly;
   private drawing = Promise.resolve();
+
+  readonly maximumRating = computed(() => ratingMaximum(this.question()));
+  readonly ratingUnit = ratingUnit;
+  readonly averageRating = computed(() => {
+    const question = this.question();
+    const result = this.result();
+    if (question.kind !== 'rating' || !result.total) return null;
+    const points = Object.entries(question.options ?? {}).reduce((sum, [id, score]) =>
+      sum + Number(score) * (result.counts?.[id] ?? 0), 0);
+    return points / result.total;
+  });
 
   readonly rows = computed<ResultRow[]>(() => {
     const question = this.question();
