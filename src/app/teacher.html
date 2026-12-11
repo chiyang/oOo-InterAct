@@ -32,7 +32,7 @@
       <button class="button secondary" type="button" [disabled]="!!busy()" (click)="openPermissionStep()">前往設定指南</button>
     } @else {
       <button class="button primary" type="button" [disabled]="!!busy()" (click)="login()">
-        {{ busy() === 'login' ? '等待 Google 登入…' : '使用 Google 登入' }}
+        {{ busy() === 'login' ? '等待 Google 登入…' : '使用 Google 帳號登入' }}
       </button>
     }
   </section>

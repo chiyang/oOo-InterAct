@@ -19,7 +19,7 @@ Connect. Engage. Interact
 1. 用自己的 Gmail 登入 [Google Cloud Console](https://console.cloud.google.com/)，在自己的專案啟用 **Google Drive API** 和 **Google Sheets API**。如果專案還沒加入 Firebase，在 [Firebase Console](https://console.firebase.google.com/) 選「建立專案」，再從頁面底部選 **Add Firebase to Google Cloud project**，選取原有的 Google Cloud 專案。
 2. 在 Firebase Authentication 啟用 **Google** 和 **匿名**，加入網站的授權網域。本機填 `localhost`，GitHub Pages 填站點的主機名稱。管理者登入使用 Firebase Google 提供者所設定的 OAuth 用戶端。OAuth 同意畫面在測試模式時，把管理帳號加入測試使用者。
 3. 建立 Realtime Database 並選 **Locked mode**。註冊 Firebase Web App 時，Firebase 託管保持未勾選。從專案設定的 Web App 複製 `firebaseConfig`，確認包含即時資料庫的 `databaseURL`。
-4. 在活動工作台貼上 Firebase 公開設定，按 **使用 Google 登入**。同一個 Google 視窗會完成登入並請求 Drive 檔案權限（`drive.file`）。
+4. 在活動工作台貼上 Firebase 公開設定，按 **使用 Google 帳號登入**。同一個 Google 視窗會完成登入並請求 Drive 檔案權限（`drive.file`）。
 5. 登入後若看到「尚未確認管理權限」，按 **前往設定指南**，直接開啟最後一步 **設定並檢查管理權限**。按 **複製整份規則**，貼到 Realtime Database 的 **Rules** 頁，再按 **Publish**。到 **Data** 頁，在 `classPulse` 底下加字串 `ownerUid`，值填指南顯示的 UID。
 6. 回到同一步按 **重新檢查權限**。如果未通過，比對指南中的資料庫網址與 Data 裡的 `ownerUid`。已開通的帳號可從頁首 **設定** 重開指南。
 
