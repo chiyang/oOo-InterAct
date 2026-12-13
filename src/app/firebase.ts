@@ -34,21 +34,35 @@ export function connectProject(config: FirebaseSettings, scope: 'teacher' | 'vis
   return {auth, db};
 }
 
-export async function signInGoogle(auth: Auth): Promise<User> {
+const geminiScopes = [
+  'https://www.googleapis.com/auth/cloud-platform.read-only',
+  'https://www.googleapis.com/auth/generative-language.retriever'
+] as const;
+
+export function studentGoogleProvider() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({prompt: 'select_account'});
-  const result = await signInWithPopup(auth, provider);
-  return result.user;
+  return provider;
 }
 
-export async function signInTeacherGoogle(auth: Auth): Promise<{user: User; driveToken: string | undefined}> {
+export async function signInGoogle(auth: Auth): Promise<User> {
+  return (await signInWithPopup(auth, studentGoogleProvider())).user;
+}
+
+export function teacherGoogleProvider(email?: string | null) {
   const provider = new GoogleAuthProvider();
-  provider.addScope('https://www.googleapis.com/auth/drive.file');
+  for (const scope of ['openid','email','https://www.googleapis.com/auth/drive.file',...geminiScopes]) provider.addScope(scope);
+  provider.setCustomParameters(email ? {login_hint: email} : {prompt: 'select_account'});
+  return provider;
+}
+
+export async function signInTeacherGoogle(auth: Auth) {
   const current = auth.currentUser;
-  if (current?.email) provider.setCustomParameters({login_hint: current.email});
-  else provider.setCustomParameters({prompt: 'select_account'});
+  const provider = teacherGoogleProvider(current?.email);
   const result = current ? await reauthenticateWithPopup(current, provider) : await signInWithPopup(auth, provider);
-  return {user: result.user, driveToken: GoogleAuthProvider.credentialFromResult(result)?.accessToken};
+  if (result.providerId !== 'google.com' || (current && current.uid !== result.user.uid) ||
+      auth.currentUser?.uid !== result.user.uid) throw new Error('Google 帳號已變更，請重新登入。');
+  return {user: auth.currentUser, accessToken: GoogleAuthProvider.credentialFromResult(result)?.accessToken};
 }
 
 export async function visitorUser(auth: Auth): Promise<User> {
@@ -56,7 +70,14 @@ export async function visitorUser(auth: Auth): Promise<User> {
   return auth.currentUser ?? (await signInAnonymously(auth)).user;
 }
 
+export function isPermissionDenied(reason: unknown): boolean {
+  const code = (reason as {code?: string} | null)?.code;
+  return /permission[ _-]denied/i.test(String(code) + ' ' + String(reason));
+}
+
 export function errorText(reason: unknown): string {
+  if (typeof reason === 'string' && reason.trim()) return reason;
+  if (isPermissionDenied(reason)) return '目前無法操作。請確認管理權限、資料庫規則或邀請是否有效。';
   const code = (reason as {code?: string} | null)?.code?.toLowerCase();
   switch (code) {
     case 'auth/unauthorized-domain':
@@ -64,7 +85,7 @@ export function errorText(reason: unknown): string {
     case 'auth/popup-blocked':
       return '瀏覽器封鎖了登入視窗。請允許彈出視窗後重試。';
     case 'auth/popup-closed-by-user':
-      return '尚未收到 Google 登入結果。請重新整理後，再用原登入按鈕重試。';
+      return '已取消 Google 授權，可直接重試。';
     case 'auth/cancelled-popup-request':
       return '已中止這次的 Google 登入，請重新登入。';
     case 'auth/operation-not-allowed':
@@ -74,9 +95,6 @@ export function errorText(reason: unknown): string {
       return 'Firebase Authentication 設定無法使用，請核對專案設定。';
     case 'auth/network-request-failed':
       return '目前無法連線到 Google，請稍後重試。';
-    case 'permission_denied':
-    case 'permission-denied':
-      return '目前無法操作。請確認管理權限、資料庫規則或邀請是否有效。';
   }
   return reason instanceof Error ? reason.message : '暫時無法完成操作，請稍後重試。';
 }

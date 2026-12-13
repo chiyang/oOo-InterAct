@@ -1,32 +1,18 @@
-import {get, ref, runTransaction, serverTimestamp, type Database} from 'firebase/database';
+import {answerText, grade, keyText} from './question-formats';
+import {get, onValue, ref, runTransaction, serverTimestamp, type Database} from 'firebase/database';
 import {activityLabels, ratingMaximum, ratingUnit} from './activity-content';
-import {activityQuestions, repliesToQuestion} from './activity-session';
+import {activityQuestions, repliesToQuestion, replyDetails} from './activity-session';
+import {prepareCourseFolder} from './drive-folders';
 import {findCourse} from './courses';
 import {DriveError, DriveSession, type SheetTable} from './drive';
+import {roomReport, speedStandings} from './room-report';
+import {analyticsTables} from './report-export';
 import {archiveIsCurrent, archiveLeaseDuration, readRoomRecords, readServerOffset, sheetArchivePath, type SheetArchive} from './rooms';
-
-interface FolderReservation {
-  fileId: string;
-  account: string;
-}
+import {quizMaximum, speedQuizPoints} from './speed-quiz';
 
 const timestamp = new Intl.DateTimeFormat('sv-SE', {
   dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Taipei', hourCycle: 'h23'
 });
-
-async function prepareFolder(db: Database, drive: DriveSession, account: string, projectId: string, key: string, name: string, parent?: string): Promise<string> {
-  const entry = ref(db, 'classPulse/driveFolders/' + key);
-  let folder = (await get(entry)).val() as FolderReservation | null;
-  if (!folder) {
-    const fileId = await drive.generateId();
-    const reserved = await runTransaction(entry, current => current ? undefined : {fileId, account}, {applyLocally: false});
-    folder = reserved.snapshot.val() as FolderReservation | null;
-  }
-  if (!folder) throw new Error('無法保留資料夾，請重新儲存。');
-  if (folder.account !== account) throw new Error('請用原本授權這個資料夾的帳號繼續封存。');
-  await drive.ensureFolder(folder.fileId, name, projectId, key, parent);
-  return folder.fileId;
-}
 
 function formatTime(value?: number): string {
   return value === undefined ? '' : timestamp.format(value);
@@ -41,31 +27,45 @@ export function activityTables(source: Awaited<ReturnType<typeof readRoomRecords
   const replies: SheetTable = {title: '活動回覆', rows: [
     ['題序', '顯示名稱', '重名識別碼', '回覆', '得分', '送出時間（台北）', 'Google 帳號（電子郵件）']
   ]};
+  const extras: SheetTable = {title: '作答補充', rows: [['題序','顯示名稱','重名識別碼','作答補充']]};
   const members = new Map(source.members.map(member => [member.uid, member]));
   for (const [id, activity] of activities) {
     for (const item of activityQuestions(activity, id)) {
       const number = agenda.rows.length;
       const question = item.question;
       const settings = source.drafts[item.id]?.question;
-      const responses = Object.entries(repliesToQuestion(source.replies[id] ?? {}, item.id));
+      const responses = Object.entries(repliesToQuestion(source.replies[id] ?? {}, item.id, question));
       agenda.rows.push([
-        number, activityLabels[question.kind], question.prompt,
+        number, activity.speedScoring ? '限時競答' : activityLabels[question.kind], question.prompt,
         question.kind === 'rating' ? '1–' + ratingMaximum(question) + ' ' + ratingUnit(question)
+          : question.spec ? [...(question.spec.items ?? []),...(question.spec.columns ?? [])].join('\n')
           : Object.entries(question.options ?? {}).map(([key, label]) => key.toUpperCase() + '. ' + label).join('\n'),
-        question.options?.[settings?.correct ?? ''] ?? '', settings?.points ?? '', activity.form?.seconds ?? question.seconds,
+        settings?.correct ? keyText(question,settings.correct) : '', activity.speedScoring ? quizMaximum(activity.quizSettings) : settings?.points ?? settings?.manualPoints ?? '', activity.form?.seconds ?? question.seconds,
         formatTime(activity.openedAt), formatTime(activity.closedAt ?? source.state.endedAt), responses.length, activity.form?.title ?? '',
         formatTime(activity.resumedAt)
       ]);
       for (const [uid, response] of responses) {
         const member = members.get(uid);
         const selected = question.options?.[response.value];
-        const value = question.kind === 'rating' && selected ? Number(selected) : selected ?? (question.kind === 'checkin' ? '已簽到' : response.value);
-        const score = question.kind === 'quiz' && settings ? (response.value === settings.correct ? settings.points ?? 0 : 0) : '';
+        const value = question.kind === 'rating' && selected ? Number(selected) : answerText(question,response.value);
+        const manual = source.teacherGrades?.[id]?.[item.id]?.[uid];
+        const score = activity.quizSettings?.mode === 'none' ? '' : activity.speedScoring && settings?.correct
+          ? source.speedGrades?.[id]?.[uid] ?? speedQuizPoints(settings.correct, response, activity.openedAt, question, activity.closedAt ?? source.state.endedAt, activity.quizSettings)
+          : settings?.correct ? grade(question,response.value,settings.correct,settings.points!)
+          : manual && manual.receivedAt === response.receivedAt ? manual.score : '';
+        const details = replyDetails(question,response);
+        if (details) extras.rows.push([number,member?.label ?? '',member?.displayCode ?? '',details.slice(3)]);
         replies.rows.push([number, member?.label ?? '', member?.displayCode ?? '', value, score, formatTime(response.receivedAt), member?.email ?? '']);
       }
     }
   }
-  return [agenda, replies];
+  const speed = speedStandings(source);
+  const tables = [agenda,replies];
+  if (extras.rows.length > 1) tables.push(extras);
+  return speed.rounds ? [...tables, {title: '競答排名', rows: [
+    ['名次', '顯示名稱', '總分', '答對題數', '已答題數'],
+    ...speed.entries.map(({rank, label, score, correct, answered}) => [rank, label, score, correct, answered])
+  ]}] : tables;
 }
 
 export async function saveRoomSpreadsheet(db: Database, drive: DriveSession, projectId: string, roomId: string): Promise<string> {
@@ -78,21 +78,29 @@ export async function saveRoomSpreadsheet(db: Database, drive: DriveSession, pro
   const offset = await readServerOffset(db);
   const leaseId = crypto.randomUUID();
   const lease = {id: leaseId, startedAt: serverTimestamp(), endedAt};
-  const claim = await runTransaction(entry, (current: SheetArchive | null) => {
-    if (current && (current.account !== account || archiveIsCurrent(current, source.state))) return;
+  const transact = async (change: (current: SheetArchive | null) => unknown) => {
+    // A transaction can start with an empty local cache in a freshly opened report tab.
+    const stop = onValue(entry, () => {});
+    try {
+      await get(entry);
+      return await runTransaction(entry, change, {applyLocally: false});
+    } finally { stop(); }
+  };
+  const claim = await transact(current => {
+    if (current && (current.account !== account || (current.analyticsVersion === 1 && archiveIsCurrent(current, source.state)))) return;
     if (current?.lease && current.lease.startedAt > Date.now() + offset - archiveLeaseDuration) return;
     return {...current, account, lease};
-  }, {applyLocally: false});
+  });
   const archive = claim.snapshot.val() as SheetArchive | null;
   if (archive && archive.account !== account) throw new Error('請用原本授權此場次的帳號繼續封存。');
-  if (archive?.fileId && archiveIsCurrent(archive, source.state)) return archive.fileId;
+  if (archive?.fileId && archive.analyticsVersion === 1 && archiveIsCurrent(archive, source.state)) return archive.fileId;
   if (!claim.committed || !archive) throw new Error('這個房間正在封存或核對前次結果。請稍後再試。');
 
-  const updateLease = async (changes: {fileId?: string; savedAt?: object; savedEndedAt?: number; lease?: object | null}) => {
-    const result = await runTransaction(entry, (current: SheetArchive | null) => {
+  const updateLease = async (changes: {fileId?: string; savedAt?: object; savedEndedAt?: number; analyticsVersion?: number; lease?: object | null}) => {
+    const result = await transact(current => {
       if (current?.lease?.id === leaseId && current.lease.endedAt === endedAt) return {...current, ...changes};
       return;
-    }, {applyLocally: false});
+    });
     if (!result.committed) throw new Error('這次封存已逾時，請重新儲存。');
   };
   const verifyLease = async () => {
@@ -104,13 +112,13 @@ export async function saveRoomSpreadsheet(db: Database, drive: DriveSession, pro
   try {
     const course = source.room.courseId ? await findCourse(db, source.room.courseId) : null;
     const courseName = course?.name ?? '未分類';
+    const folder = await prepareCourseFolder(db, drive, account, projectId, course ? source.room.courseId : undefined, courseName);
     let fileId = archive.fileId;
-    if (!fileId) {
-      fileId = await drive.findRoomSheet(projectId, roomId);
+    if (fileId) {
+      await drive.checkRoomSheet(fileId, projectId, roomId, folder);
+    } else {
+      fileId = await drive.findRoomSheet(projectId, roomId, folder);
       if (!fileId) {
-        const root = await prepareFolder(db, drive, account, projectId, 'root', '活動互動紀錄');
-        const folderKey = course && source.room.courseId ? source.room.courseId : 'uncategorized';
-        const folder = await prepareFolder(db, drive, account, projectId, folderKey, courseName, root);
         await verifyLease();
         // Drive assigns spreadsheet IDs. Leave the lease in place after an ambiguous creation response.
         release = false;
@@ -141,8 +149,8 @@ export async function saveRoomSpreadsheet(db: Database, drive: DriveSession, pro
     ], [
       ['顯示名稱', '重名識別碼', '電子郵件', '加入時間（台北）'],
       ...source.participants.map(member => [member.label, member.displayCode ?? '', member.email ?? '', formatTime(member.joinedAt)])
-    ], activityTables(source), {endedAt, verifyLease});
-    await updateLease({savedAt: serverTimestamp(), savedEndedAt: endedAt, lease: null});
+    ], [...activityTables(source), ...analyticsTables(roomReport(source)).filter(t => t.title !== '競答排名')], {endedAt, verifyLease});
+    await updateLease({savedAt: serverTimestamp(), savedEndedAt: endedAt, analyticsVersion: 1, lease: null});
     release = false;
     return fileId;
   } finally {

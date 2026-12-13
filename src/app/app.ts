@@ -1,6 +1,7 @@
 import {DOCUMENT} from '@angular/common';
-import {Component, inject, signal} from '@angular/core';
+import {Component, HostListener, inject, signal} from '@angular/core';
 import {RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
+import {studentMembership} from './student-membership';
 
 const themes = [
   {id: 'tmu', label: '北醫紅褐'},
@@ -17,23 +18,24 @@ const themeStorageKey = 'classpulse.theme.v1';
 })
 export class AppComponent {
   private readonly document = inject(DOCUMENT);
+  readonly roomMember = inject(studentMembership).asReadonly();
   readonly themes = themes;
   readonly theme = signal('tmu');
 
   constructor() {
-    try {
-      const saved = localStorage.getItem(themeStorageKey);
-      if (saved && themes.some(theme => theme.id === saved)) this.theme.set(saved);
-    } catch {
-      // The default theme is available when browser storage is unavailable.
-    }
-    this.applyTheme();
+    this.restoreTheme();
+  }
+
+  // A projector is a separate tab. Apply the change without writing it back.
+  @HostListener('window:storage', ['$event'])
+  onThemeChange(event: StorageEvent): void {
+    if (event.key !== themeStorageKey && event.key !== null) return;
+    this.restoreTheme();
   }
 
   changeTheme(id: string): void {
     if (!themes.some(theme => theme.id === id)) return;
-    this.theme.set(id);
-    this.applyTheme();
+    this.applyTheme(id);
     try {
       localStorage.setItem(themeStorageKey, id);
     } catch {
@@ -46,9 +48,20 @@ export class AppComponent {
     this.document.getElementById('main-content')?.focus();
   }
 
-  private applyTheme(): void {
+  private restoreTheme(): void {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(themeStorageKey);
+    } catch {
+      // Use the default palette when browser storage is unavailable.
+    }
+    this.applyTheme(themes.find(theme => theme.id === saved)?.id ?? 'tmu');
+  }
+
+  private applyTheme(id: string): void {
+    this.theme.set(id);
     const root = this.document.documentElement;
-    root.dataset['theme'] = this.theme();
+    root.dataset['theme'] = id;
     const background = getComputedStyle(root).getPropertyValue('--canvas').trim();
     if (background) this.document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background);
   }

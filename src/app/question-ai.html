@@ -1,0 +1,108 @@
+@if (!working()) {
+  <button type="button" class="button primary" [disabled]="locked() || !!editing()" (click)="open(dialog)">
+    {{ info() && !finished() ? '繼續點評' : 'AI 點評' }}
+  </button>
+}
+<dialog #dialog (close)="opened.set(false); resetPreview()" class="activity-dialog ai-modal" aria-label="AI 點評">
+  @if (opened()) {
+  <div class="detail-heading">
+    <h2>AI 點評</h2>
+    <button type="button" class="button subtle" (click)="dialog.close()">關閉</button>
+  </div>
+  <p class="activity-prompt">{{ source().prompt }}</p>
+  <fieldset [disabled]="locked() || authorizing()">
+    <div class="actions">
+      <label class="activity-check"><input type="checkbox" [ngModel]="whole()" (ngModelChange)="whole.set($event); resetPreview()">全班點評</label>
+      @if (capabilities().individualFeedback) {
+        <label class="activity-check"><input type="checkbox" [ngModel]="personal()" (ngModelChange)="personal.set($event); resetPreview()">個人點評</label>
+      }
+      @if (source().ai?.scoring) { <strong>{{ source().ai?.directScore ? 'AI 評分' : '建議分數' }} · 滿分 {{ source().manualPoints }} 分</strong> }
+    </div>
+    <label>題目 Instructions（本次）
+      <textarea rows="3" maxlength="4000" [ngModel]="instructions()" (ngModelChange)="instructions.set($event); resetPreview()"></textarea>
+    </label>
+    <label>Gemini 模型
+      <select [ngModel]="model()" (ngModelChange)="model.set($event)">
+        @for (item of models; track item.name) { <option [value]="item.name">{{ item.label }}</option> }
+      </select>
+    </label>
+    @if (info(); as task) { <small>上次完成 {{ task.done }} / {{ task.total }} 項，已評分的回答會保留。</small> }
+    <details class="settings">
+      <summary>進階設定與送出內容</summary>
+      <label>補充指示（選填）<textarea rows="2" maxlength="2000" [ngModel]="extra()" (ngModelChange)="extra.set($event)"></textarea></label>
+      @if (personal() || source().ai?.scoring) {
+        <label class="activity-check"><input type="checkbox" [ngModel]="parallel()" (ngModelChange)="parallel.set($event)">同時處理兩份回答</label>
+      }
+      <button class="button secondary" type="button" [disabled]="!selected()" (click)="prepare()">預覽送出內容</button>
+      @if (preview(); as plan) {
+        @if (plan.entries.length) {
+          <details>
+            <summary>檢查送出內容 · {{ plan.entries.length }} 次請求 · 約 {{ estimate() }} tokens</summary>
+            @for (entry of plan.entries; track $index; let index=$index) {
+              <details>
+                <summary>{{ entry.label }} · {{ entry.input.mode==='class' ? '全班點評' : entry.input.maximum ? (entry.input.comment ? '評分與評語' : '評分') : '個人評語' }}</summary>
+                <p class="record">{{ entry.input.system }}</p>
+                <p class="record">{{ material(entry.input.material) }}</p>
+                @if (entry.edited || entry.input.responses) {
+                  <label>作答文字（只修改本次送出的內容）<textarea rows="4" [value]="entry.input.responses" (input)="editAnswer(plan,index,$any($event.target).value)"></textarea></label>
+                }
+                @for (img of entry.input.images; track $index) {
+                  @if (img.ink) { <ooo-drawing-preview [fields]="img.ink" [background]="img.background" /> }
+                  @else { <ooo-drive-picture [src]="img.data" [alt]="img.label" css="activity-image" /> }
+                }
+              </details>
+            }
+          </details>
+        } @else { <p>沒有待處理的項目。</p> }
+      }
+      @if (finished()) {
+        <div class="actions">
+          @if (whole() && text()) { <button type="button" class="button secondary" [disabled]="!canStart()" (click)="generate('rewriteClass')">重新產生全班點評</button> }
+          @if (personal()) { <button type="button" class="button secondary" [disabled]="!canStart()" (click)="generate('rewritePersonal')">重新產生個人點評</button> }
+        </div>
+      }
+    </details>
+    <small>開始後會公布統計結果，並將本題作答送交 Gemini。個人點評只送給本人。</small>
+    @if (retryPrompt(); as prompt) {
+      <small>上次未收到回覆，再試可能重複計費。</small>
+      <button type="button" class="button primary" [disabled]="!canStart()" (click)="generate('resume',prompt.key)">{{ prompt.label }}</button>
+    } @else {
+      <button class="button primary" type="button" [disabled]="!selected() || !canStart()" (click)="generate()">
+        {{ authorizing() ? '授權中…' : loading() ? '準備中…' : needsLogin() ? '授權並開始點評' : '開始點評' }}
+      </button>
+    }
+  </fieldset>
+  @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
+  }
+</dialog>
+
+@if (error() && !opened()) { <p class="error review" role="alert">{{ error() }}</p> }
+@if (text() && (detail() || visible())) {
+  <section class="review" aria-label="全班點評內容">
+      <header>
+        <strong>全班點評</strong>
+        @if (!linked()) { <small>草稿 · 僅教師可見</small> }
+        @if (detail() && !working() && !editing() && draft()?.text) {
+          <button class="button subtle" type="button" [disabled]="locked()" (click)="editing.set({text:text(),rev:draft()!.rev})">編輯</button>
+        }
+      </header>
+      @if (editing(); as edit) {
+        <textarea aria-label="編輯全班點評" maxlength="4000" rows="6" [(ngModel)]="edit.text"></textarea>
+        <div class="actions">
+          <button type="button" class="button primary" [disabled]="locked() || !edit.text.trim()" (click)="apply('deliver')">
+            {{ visible() ? '更新結果' : '儲存修改' }}
+          </button>
+          <button type="button" class="button subtle" (click)="editing.set(null); error.set('')">取消編輯</button>
+        </div>
+      } @else {
+        <p class="record">{{ text() }}</p>
+        @if (detail() && !linked() && draft()?.text) {
+          <div class="actions">
+            <button class="button secondary" type="button" [disabled]="locked()" (click)="apply('deliver')">加入結果</button>
+            <button type="button" class="button subtle" [disabled]="locked()" (click)="apply('discard')">捨棄草稿</button>
+          </div>
+        }
+      }
+
+  </section>
+}

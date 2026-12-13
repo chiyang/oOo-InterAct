@@ -1,9 +1,9 @@
 import {Component, computed, effect, input, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import type {Database} from 'firebase/database';
-import {activityLabels, maxSetQuestions, type Question, type QuestionBank} from './activity-content';
+import {teacherActivityLabels, maxSetQuestions, type Question, type QuestionBank} from './activity-content';
 import {errorText} from './firebase';
-import {deleteQuestionSet, saveBankQuestion, saveCategory, saveQuestionSet, watchBank} from './question-bank';
+import {deleteBankQuestion, moveBankQuestion, deleteQuestionSet, saveBankQuestion, saveCategory, saveQuestionSet, watchBank} from './question-bank';
 import {QuestionEditorComponent} from './question-editor';
 import {QuestionPickerComponent, type PickedQuestion} from './question-picker';
 
@@ -22,6 +22,12 @@ export class QuestionLibraryComponent {
   readonly editingCategory = signal<'new' | 'rename' | null>(null);
   readonly search = signal('');
   readonly editingQuestion = signal<string | null>(null);
+  readonly managing = signal<{id: string; action: '移動' | '刪除'; snapshot: QuestionBank} | null>(null);
+  targetCategory = '';
+  readonly affectedSets = computed(() => {
+    const item = this.managing();
+    return item ? Object.values(item.snapshot.sets ?? {}).filter(set => set.questionIds.includes(item.id)) : [];
+  });
   readonly setId = signal('');
   readonly setQuestions = signal<string[]>([]);
   readonly deletingSet = signal(false);
@@ -29,9 +35,10 @@ export class QuestionLibraryComponent {
   readonly feedback = signal('');
   readonly error = signal('');
   readonly modalError = signal('');
-  readonly labels = activityLabels;
+  readonly labels = teacherActivityLabels;
   readonly maxSetQuestions = maxSetQuestions;
   categoryName = '';
+  categoryInstructions = '';
   setName = '';
 
   readonly categories = computed(() => Object.entries(this.bank().categories ?? {})
@@ -42,6 +49,7 @@ export class QuestionLibraryComponent {
       .filter(([, question]) => question.categoryId === this.categoryId() && question.prompt.toLocaleLowerCase().includes(query))
       .map(([id, question]) => ({id, ...question}));
   });
+  readonly materials = computed(() => [...new Set(this.questions().flatMap(q => q.material ? [q.material] : []))]);
   readonly sets = computed(() => Object.entries(this.bank().sets ?? {})
     .map(([id, item]) => ({id, ...item})).sort((a, b) => a.name.localeCompare(b.name, 'zh-TW')));
 
@@ -63,6 +71,7 @@ export class QuestionLibraryComponent {
 
   editCategory(mode: 'new' | 'rename', dialog: HTMLDialogElement): void {
     this.categoryName = mode === 'rename' ? this.bank().categories?.[this.categoryId()]?.name ?? '' : '';
+    this.categoryInstructions = mode === 'rename' ? this.bank().categories?.[this.categoryId()]?.instructions ?? '' : '';
     this.editingCategory.set(mode);
     this.modalError.set('');
     dialog.showModal();
@@ -70,12 +79,46 @@ export class QuestionLibraryComponent {
 
   async storeCategory(dialog: HTMLDialogElement): Promise<void> {
     await this.run(async () => {
-      const id = await saveCategory(this.database(), this.categoryName, this.editingCategory() === 'rename' ? this.categoryId() : undefined);
+      const id = await saveCategory(this.database(), this.categoryName, this.editingCategory() === 'rename' ? this.categoryId() : undefined,this.categoryInstructions);
       this.chooseCategory(id);
       this.categoryName = '';
       this.feedback.set('已儲存分類。');
       dialog.close();
     }, this.modalError);
+  }
+
+  manageQuestion(id: string, action: '移動' | '刪除', dialog: HTMLDialogElement) {
+    this.modalError.set('');
+    this.targetCategory = '';
+    this.managing.set({id, action, snapshot: this.bank()});
+    dialog.showModal();
+  }
+
+  async confirmQuestion(dialog: HTMLDialogElement) {
+    const item = this.managing();
+    if (!item) return;
+    await this.run(async () => {
+      if (item.action === '移動') {
+        if (!this.targetCategory || !this.bank().categories?.[this.targetCategory]) throw new Error('請選擇分類。');
+        await moveBankQuestion(this.database(), item.id, this.targetCategory);
+        this.feedback.set('已移至「' + this.bank().categories![this.targetCategory].name + '」。');
+      } else {
+        await deleteBankQuestion(this.database(), item.id, item.snapshot);
+        this.removeQuestion(item.id);
+        if (this.setId() && !this.bank().sets?.[this.setId()]) this.chooseSet('');
+        this.feedback.set('已刪除題目。');
+      }
+      dialog.close();
+    }, this.modalError);
+  }
+
+  async duplicate(id: string) {
+    const question = this.bank().questions?.[id];
+    if (!question) return;
+    await this.run(async () => {
+      await saveBankQuestion(this.database(),{...question,prompt:('副本 · '+question.prompt).slice(0,1000)});
+      this.feedback.set('已複製題目與設定。');
+    });
   }
 
   editQuestion(id: string, dialog: HTMLDialogElement): void {

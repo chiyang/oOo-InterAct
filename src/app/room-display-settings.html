@@ -1,0 +1,47 @@
+<button type="button" class="button subtle" [disabled]="disabled() || busy()" (click)="open(dialog)">顯示設定</button>
+<dialog #dialog class="activity-dialog" aria-labelledby="display-title" (close)="draft.set(null)">
+  <h2 id="display-title">顯示設定</h2>
+  @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+  @if (draft(); as form) {
+    <form class="activity-editor" (ngSubmit)="save(dialog,form)">
+      <fieldset>
+        <legend>在線人數</legend>
+        <label class="activity-check"><input type="checkbox" name="projection" [(ngModel)]="form.online.projection">投影幕</label>
+        <label class="activity-check"><input type="checkbox" name="waiting" [(ngModel)]="form.online.waiting">學員等候畫面</label>
+      </fieldset>
+      <fieldset>
+        <legend>作答中</legend>
+        <label class="activity-check"><input type="checkbox" name="submissions" [(ngModel)]="form.submissions">已提交人數與比例</label>
+        <label class="activity-check"><input type="checkbox" name="optionCounts" [(ngModel)]="form.optionCounts">各選項票數與比例</label>
+      </fieldset>
+      <table>
+        <thead>
+          <tr><th scope="col">公布後</th><th scope="col">投影幕</th><th scope="col">學員手機</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">統計圖與進度</th>
+            <td><label><input type="checkbox" aria-label="投影幕顯示統計與進度" name="screenStats" [(ngModel)]="form.results.screenStats"></label></td>
+            <td><label><input type="checkbox" aria-label="學員手機顯示統計與進度" name="phoneStats" [(ngModel)]="form.results.phoneStats"></label></td>
+          </tr>
+          <tr>
+            <th scope="row">全班點評</th>
+            <td><label><input type="checkbox" aria-label="投影幕顯示全班點評" name="screenClass" [(ngModel)]="form.results.screenClass"></label></td>
+            <td><label><input type="checkbox" aria-label="學員手機顯示全班點評" name="phoneClass" [(ngModel)]="form.results.phoneClass"></label></td>
+          </tr>
+          <tr>
+            <th scope="row">個人評語</th>
+            <td aria-label="不公開">—</td>
+            <td><label><input type="checkbox" aria-label="在手機顯示本人的評語" name="personal" [(ngModel)]="form.results.personal"></label></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="actions">
+        <button type="submit" class="button primary" [disabled]="disabled() || busy()">儲存</button>
+        <button type="button" class="button subtle" [disabled]="busy()" (click)="dialog.close()">取消</button>
+      </div>
+    </form>
+  } @else {
+    <button type="button" class="button subtle" (click)="dialog.close()">關閉</button>
+  }
+</dialog>

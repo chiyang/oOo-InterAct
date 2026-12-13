@@ -1,92 +1,390 @@
 <section class="room-activities" aria-label="房間題目">
   <div class="detail-heading activity-heading">
-    <h3>房間題目</h3>
+    <div class="actions">
+      <h3>房間題目</h3>
+      @if (closedCount() || hideClosed()) {
+        <button type="button" class="button subtle" aria-controls="room-question-list"
+          (click)="hideClosed.set(!hideClosed())">{{ hideClosed() ? '顯示已收題' : '隱藏已收題' }}</button>
+      }
+    </div>
     @if (phase() !== 'ended') {
-      <div class="actions">
-        <button type="button" class="button subtle" [disabled]="locked()" (click)="editProgress(progressDialog)">作答設定</button>
+      <div class="actions question-actions">
         @if (queue().length < maxSetQuestions) {
+          <button type="button" class="button primary" [disabled]="locked()" (click)="openDetails(details, 'edit')">新增題目</button>
           <button type="button" class="button secondary" [disabled]="locked()" (click)="pickerOpen.set(true); dialogError.set(''); picker.showModal()">從題組帶入</button>
-          <button type="button" class="button subtle" [disabled]="locked()" (click)="showDraft(null, details)">新增題目</button>
         }
         @if (phase() === 'active' && queue().length > 1) {
-          <button type="button" class="button primary" [disabled]="locked() || !canPublish()" (click)="editForm(formDialog)">發布多題表單</button>
+          <button type="button" class="button subtle" [disabled]="locked() || !canPublish()" (click)="editForm(formDialog)">發布多題表單</button>
         }
+        <button type="button" class="button subtle" [disabled]="locked()" (click)="openQuiz(quizDialog)">Live Quiz 限時競答</button>
       </div>
     }
   </div>
   @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
   @if (message() && !detail()) { <p class="notice success" role="status">{{ message() }}</p> }
-  <ul class="activity-list room-question-list">
-    @for (row of rows(); track row.id) {
-      <li [class.room-question-issued]="row.published" [class.room-question-live]="row.open">
+  <ng-template #replayControls>
+    <div class="question-replay">
+      <div role="status">
+        <strong>公布中</strong>
+        @if (timedDuringReplay()) { <small>目前題目仍在計時</small> }
+      </div>
+      <button type="button" class="button secondary" [disabled]="locked()" (click)="stopReplay()">結束公布</button>
+    </div>
+  </ng-template>
+  <ng-template #showcaseControls>
+    @if (showcase(); as display) {
+      <div class="notice showcase-controls" role="status">
+        <strong>展示中 · {{ display.values.length }} 份回答 · {{ display.phoneKey ? '投影與學員手機' : '僅投影' }} · {{ display.names ? '顯示名稱' : '隱藏名稱' }}</strong>
+        <div class="actions">
+          <button type="button" class="button secondary" [disabled]="locked()" (click)="updateShowcase(display.phoneKey ? 'screen' : 'phones')">
+            {{ display.phoneKey ? '停止手機同步' : '同步到學員手機' }}
+          </button>
+          @if (display.names) {
+            <button type="button" class="button secondary" [disabled]="locked()" (click)="updateShowcase('hideNames')">隱藏學員名稱</button>
+          }
+          <button type="button" class="button secondary" [disabled]="locked()" (click)="updateShowcase('stop')">結束展示</button>
+        </div>
+      </div>
+    }
+  </ng-template>
+  <ng-template #progressControls let-id>
+    @let local = taskRound() === id;
+    @let task = feedback()?.activityId === id ? feedback() : null;
+    @let counts = local ? ai.counts() : task;
+    @let singleRequest = counts?.total===1;
+    @if ((local && (ai.busy() || ai.error() || ai.cancelled())) ||
+        (!local && task && task.state!=='completed')) {
+      <div class="question-progress">
+        <div class="progress-copy" role="status">
+          @if (local) {
+            @if (published()[id]?.form) { <strong class="activity-prompt">{{ ai.title() }}</strong> }
+            @if (ai.error()) { <span class="error" role="alert">{{ ai.error() }}</span> }
+            @else { <span>{{ ai.status() }}</span> }
+          } @else if (task) {
+            <span>AI 點評{{ task.state === 'working' ? '中' : task.state === 'paused' ? '已暫停' : '已完成' }}</span>
+          }
+          @if (counts && !singleRequest) { <strong>{{ counts.done }} / {{ counts.total }} 項</strong> }
+        </div>
+        @if (singleRequest && (local ? ai.busy() : task?.state==='working')) {
+          <progress class="answer-progress-bar" aria-label="AI 點評中"></progress>
+        } @else if (counts && !singleRequest) {
+          <progress class="answer-progress-bar" aria-label="AI 任務進度" [value]="counts.done" [max]="counts.total"></progress>
+        }
+        <div class="actions">
+          @if (local && ai.busy()) {
+            <button type="button" class="button secondary" (click)="ai.cancel()">{{ ai.action() }}</button>
+          }
+        </div>
+      </div>
+    }
+  </ng-template>
+  <ng-template #quizControls>
+    @if (canToggleAutoAdvance()) {
+      <button type="button" class="button subtle" [disabled]="locked() || pausedFor() === undefined" (click)="toggleAutoAdvance()">{{ pausedFor() === currentId() ? '恢復自動出題' : '暫停自動出題' }}</button>
+    }
+    @if (finalGroupRound() && leaderboardShared()) {
+      <button type="button" class="button secondary" [disabled]="locked()" (click)="hideLeaderboard()">收起排名</button>
+    } @else if (canShareLeaderboard()) {
+      <button type="button" class="button secondary" [disabled]="locked()" (click)="shareLeaderboard()">{{ finalGroupRound() ? '公布本組最終排名' : '公布累積排名' }}</button>
+    }
+  </ng-template>
+  <ng-template #questionTools let-question let-activity="activity">
+    @if (activity.closedAt && phase()==='active') {
+      @let reviewing = replay()?.info?.round === displayedId() && replay()?.info?.question === question.id;
+      <div class="actions assessment-tools">
+        @if (question.source && feedbackCapabilities(question.source).classFeedback && question.lines.length) {
+          <ooo-question-ai [database]="database()" [disabled]="locked()" [detail]="true" [source]="question.source"
+            [live]="displayedId()===currentId() && !leaderboardShared()"
+            [references]="references.forRound(displayedId()!,activity.closedAt)" [reveal]="reveal(displayedId()!,question.id)"
+            [visible]="classVisible(activity,displayedId()!,question.id)"
+            [target]="{room:roomId(),round:displayedId()!,question:question.id,closedAt:activity.closedAt}" />
+        }
+        @if (question.source?.notes?.reference) {
+          <ooo-reference-toggle [choices]="references" [database]="database()" [room]="roomId()" [activity]="activity"
+            [id]="displayedId()!" [question]="question.id" [initial]="!!question.source.shareReference"
+            [showing]="reviewing || (!replay() && displayedId()===currentId() && !!(activity.result || activity.formResult) && !displayEnded())"
+            [disabled]="locked()" />
+        }
+        @if (question.source?.correct && displayedId()!==currentId()) {
+          <label class="activity-check"><input type="checkbox" #key [disabled]="locked()" [checked]="reveal(displayedId()!,question.id)"
+            (change)="changeReveal(displayedId()!,question.id,reviewing,key)">含正解</label>
+        }
+        @if (question.source && !reviewing && displayedId() !== currentId()) {
+          <button type="button" class="button secondary" [disabled]="locked()" (click)="present(displayedId()!,question.id)">公布統計結果</button>
+        }
+        @if (question.lines.length && canShowcase(question.question.kind)) {
+          <ooo-showcase-picker [database]="database()" [question]="question.question" [candidates]="question.lines" [busy]="locked()"
+            [feedbackTarget]="{room:roomId(),round:displayedId()!,question:question.id,closedAt:activity.closedAt}"
+            (present)="present(displayedId()!, question.id, $event)" />
+        }
+      </div>
+    }
+  </ng-template>
+  <ng-template #repeatTools let-id>
+    <div class="actions restart-tools">
+      <button type="button" class="button subtle" [disabled]="locked() || !canPublish()" (click)="resume(id)">重新開放，保留答案</button>
+      <button type="button" class="button subtle" [disabled]="locked() || !canPublish()" (click)="repeat(id)">重新作答，另開新題</button>
+    </div>
+  </ng-template>
+  <ng-template #removeControls let-id let-dialog="dialog" let-groupId="groupId" let-quiz="quiz">
+    @let key = quiz ? 'quiz/' + id + '/' + quiz.saveId : (dialog ? 'edit' : groupId || 'draft') + '/' + id;
+    @let confirming = confirmingRemoval() === key;
+    <div class="actions question-links" (keydown.escape)="confirmingRemoval.set(null)">
+      @if (confirming) {
+        <button type="button" class="button subtle" (click)="confirmingRemoval.set(null)">取消</button>
+      }
+      <button type="button" class="button" [class.subtle]="!confirming" [class.danger-solid]="confirming"
+        [disabled]="locked()" (click)="!confirming ? confirmingRemoval.set(key) : quiz ? removeQuiz(id, quiz.saveId) : remove(id, dialog, groupId)">
+        {{ quiz ? (confirming ? '確認移除整組' : '移除競答') : (confirming ? '確認移除' : '移除') }}
+      </button>
+    </div>
+  </ng-template>
+  <ng-template #questionRow let-row>
+      @let live = row.id===currentId() && !leaderboardShared();
+      @let closed = phase()==='active' && row.closedAt;
+      @let review = replay()?.info?.round === row.id ? replay() : null;
+      @let activity = published()[row.id];
+      @let chosen = row.items[selectedQuestion[row.id] ?? ((review?.number ?? 1) - 1)];
+      @let presented = presenting(row.id,row.visible);
+      @let form = !!activity?.form;
+      @let expanded = expandedRows()[row.id] ?? false;
+      <li [class.room-question-issued]="row.published" [class.room-question-replay]="presented" [class.room-question-live]="live && !row.closedAt && phase()==='active'">
         <div class="activity-item-copy">
-          <strong>{{ row.title }}</strong>
+          @if (form) {
+            <button type="button" class="question-toggle" [attr.aria-expanded]="expanded" (click)="setExpanded(row.id,!expanded)">
+              <strong><span class="question-number">{{ row.number }}.</span> {{ row.title }}</strong>
+            </button>
+          } @else {
+            <strong><span class="question-number">{{ row.number }}.</span> {{ row.title }}</strong>
+          }
           <small class="question-meta">
-            <span>{{ row.caption }} · {{ row.status }}</span>
+            <span>{{ row.caption }}@if (!presented) { · {{ row.status }}}</span>
+            @if (presented) {
+              <span class="question-event" role="status">公布中@if (review?.number; as number) { · 子題 {{ number }}}</span>
+            }
             @if (row.reopened) { <span class="question-event">重新開放</span> }
             @if (row.reissued) { <span class="question-event">重新發布</span> }
           </small>
         </div>
-        <div class="actions">
-          <button type="button" class="button subtle" [disabled]="pending()"
-            (click)="row.published ? showRound(row.id, details) : showDraft(row.id, details)">查看</button>
+        <div class="row-actions">
+          @if (closed && row.items.length > 1 && !expanded) {
+            <select class="subquestion-picker" aria-label="選擇子題" [ngModel]="selectedQuestion[row.id] ?? ((review?.number ?? 1) - 1)" (ngModelChange)="selectedQuestion[row.id]=$event">
+              @for (item of row.items; track item.id; let index=$index) { <option [ngValue]="index">{{ item.label }}</option> }
+            </select>
+          }
+          @if (closed && chosen && feedbackCapabilities(chosen.source).classFeedback) {
+            <ooo-question-ai [database]="database()" [disabled]="locked()"
+              [source]="chosen.source" [live]="live" [visible]="classVisible(activity,row.id,chosen.id)"
+              [references]="references.forRound(row.id,closed)" [reveal]="reveal(row.id,chosen.id)"
+              [target]="{room:roomId(),round:row.id,question:chosen.id,closedAt:closed}" />
+          }
+          @if (closed && chosen && canShowcase(chosen.question.kind)) {
+            @for (item of [chosen]; track item.id) {
+              <ooo-showcase-picker [database]="database()" [question]="item.question" [load]="loadShowcase" [busy]="locked()"
+                [feedbackTarget]="{room:roomId(),round:row.id,question:item.id,closedAt:closed}"
+                (present)="present(row.id,item.id,$event)" />
+            }
+          }
+          @if (closed && chosen) {
+            @let showing = presented && (!review || review.info.question===chosen.id);
+            @if (chosen.source.notes?.reference) {
+              <ooo-reference-toggle [choices]="references" [database]="database()" [room]="roomId()" [activity]="activity"
+                [id]="row.id" [question]="chosen.id" [initial]="!!chosen.source.shareReference" [showing]="showing" [disabled]="locked()" />
+            }
+            @if (live ? row.hasKey : chosen.source.correct) {
+              <label class="activity-check">
+                <input type="checkbox" #quickKey [disabled]="locked()" [checked]="reveal(row.id,chosen.id)"
+                  (change)="changeReveal(row.id,chosen.id,showing,quickKey)">含正解
+              </label>
+            }
+            @if (showing) {
+              @let target = {round:row.id,question:chosen.id,closedAt:closed};
+              @let asking = sameFloor(floor(),target);
+              <button type="button" class="button" [class.secondary]="!asking" [class.primary]="asking"
+                [attr.aria-pressed]="asking" [disabled]="locked()" (click)="toggleFloor(target)">
+                {{ asking ? '停止提問' : '開放提問' }}
+              </button>
+              <button type="button" class="button secondary" [disabled]="locked()" (click)="review ? stopReplay() : endDisplay(row.id)">結束公布</button>
+            } @else {
+              <button type="button" class="button secondary" [disabled]="locked()" (click)="present(row.id,chosen.id)">公布統計結果</button>
+            }
+          }
+          <div class="actions question-links">
+            <button type="button" class="button subtle" [disabled]="row.published ? pending() : locked()"
+              (click)="openDetails(details, row.published ? 'published' : 'edit', row.id)">題目</button>
+            @if (row.published) {
+              <button type="button" class="button subtle" [disabled]="pending()" (click)="openDetails(details, 'round', row.id)">查看</button>
+            }
+          </div>
           @if (row.open) {
             <button type="button" class="button secondary" [disabled]="locked()" (click)="close()">停止作答</button>
-          } @else if (!row.published && phase() === 'active') {
-            <button type="button" class="button secondary" [disabled]="locked() || !canPublish()" (click)="publish(row.id)">發布</button>
+          } @else if (!row.published && phase() !== 'ended') {
+            @if (phase() === 'active') { <button type="button" class="button secondary" [disabled]="locked() || !canPublish()" (click)="publish(row.id)">發布</button> }
+            @if (row.canUseSpeedScoring) {
+              <button type="button" class="button secondary" [disabled]="locked()" (click)="openQuiz(quizDialog,row.id)">以此題建立競答</button>
+            }
+            <ng-container [ngTemplateOutlet]="removeControls" [ngTemplateOutletContext]="{$implicit:row.id}" />
+          }
+          @if (row.id === currentId() && current()?.speedScoring && !current()?.quizGroup) {
+            <ng-container [ngTemplateOutlet]="quizControls" />
           }
         </div>
+        @if (form && expanded) {
+          <ol class="form-questions" aria-label="表單子題">
+            @for (item of row.items; track item.id; let index=$index) {
+              <li>
+                @if (closed) {
+                  <label>
+                    <input type="radio" [name]="'subquestion-'+row.id" [checked]="chosen?.id===item.id"
+                      (change)="selectedQuestion[row.id]=index">
+                    <span>{{ item.label }}</span>
+                  </label>
+                } @else {
+                  <span>{{ item.label }}</span>
+                }
+              </li>
+            }
+          </ol>
+        }
+        @if (row.closed && (!form || expanded)) {
+          @for (item of row.items; track item.id) {
+            @if (item.question.kind==='author' || item.question.kind==='qa') {
+              <ooo-submitted-questions [database]="database()" [room]="roomId()" [round]="row.id"
+                [questionId]="item.id" [question]="item.question" [members]="members()" [allowPublish]="phase()==='active'"
+                [publishDisabled]="locked() || !canPublish()" (publish)="publishQuestion($event)"
+                [aiDisabled]="locked() || ai.google.checking() || ai.google.authorizing()" [aiBusy]="ai.busy()"
+                [history]="answerHistory()" [closedAt]="row.closedAt" [display]="answerDisplay()"
+                (answer)="answerQuestion(row.id,item.id,$event)"
+                [title]="row.items.length>1 ? item.label : ''" />
+            }
+            @if (row.closedAt; as at) {
+              @let asked = followUps()[row.id]?.[item.id]?.['v'+at];
+              @let open = sameFloor(floor(),{round:row.id,question:item.id,closedAt:at});
+              @if (asked || open) {
+                <ooo-submitted-questions [database]="database()" [room]="roomId()" [round]="row.id" [followUps]="asked ?? {}"
+                  [questionId]="item.id" [question]="item.question" [members]="members()" [allowPublish]="phase()==='active'"
+                  [publishDisabled]="locked() || !canPublish()" (publish)="publishQuestion($event)"
+                  [aiDisabled]="locked() || ai.google.checking() || ai.google.authorizing()" [aiBusy]="ai.busy()"
+                  [history]="answerHistory()" [closedAt]="row.closedAt" [display]="answerDisplay()"
+                  (answer)="answerQuestion(row.id,item.id,$event)"
+                  [title]="(open ? '提問中' : '課堂提問') + (row.items.length>1 ? ' · '+item.label : '')" />
+              }
+            }
+          }
+        }
+        @if (answerDisplay(); as answer) {
+          @if (answer.round===row.id) {
+            <section class="ai-response" aria-label="公布中的 AI 回答">
+              <div class="detail-heading">
+                <strong>{{ answer.text ? 'AI 回答 · 公布中' : '學員提問' }}</strong>
+                @if (answer.text || !ai.busy() || taskRound()!==row.id) {
+                  <button type="button" class="button secondary" [disabled]="locked()" (click)="endAnswer(answer.id)">結束公布</button>
+                }
+              </div>
+              <strong class="activity-prompt">{{ answer.prompt }}</strong>
+              @if (answer.text) { <p>{{ answer.text }}</p> }
+            </section>
+          }
+        }
+        @if (!detail() && showcase()?.activityId===row.id) { <ng-container [ngTemplateOutlet]="showcaseControls" /> }
+        @if (!detail() && closed && (row.id === taskRound() || row.id === feedback()?.activityId)) {
+          <ng-container [ngTemplateOutlet]="progressControls" [ngTemplateOutletContext]="{$implicit:row.id}" />
+        }
       </li>
+  </ng-template>
+  <ul id="room-question-list" class="activity-list room-question-list">
+    @for (block of visibleBlocks(); track block.id) {
+      @if (block.group; as g) {
+        <li class="quiz-group-list" [attr.aria-label]="'競答 · ' + g.title">
+          @let activeGroup = phase() === 'active' && g.id === current()?.quizGroup?.id;
+          @let expanded = expandedRows()[g.id] ?? activeGroup;
+          <div class="quiz-group-heading"><div class="activity-item-copy">
+            <button type="button" class="question-toggle" [attr.aria-expanded]="expanded" (click)="setExpanded(g.id,!expanded)">
+              <strong><span class="quiz-label">競答</span> {{ g.title }}</strong>
+            </button>
+            <small>共 {{ g.total }} 題 · {{ g.closed === g.total || (phase() === 'ended' && g.issued === g.total) ? '已完成' : g.issued ? '已發布 ' + g.issued + ' 題' : '尚未開始' }}
+              @if (activeGroup && leaderboardShared()) { · {{ finalGroupRound() ? '最終排名公布中' : '累積排名公布中' }} }
+              @else if (activeGroup && g.issued) { · {{ current()?.closedAt ? '已收題' : '作答中' }} }
+              @if (g.next && g.issued && phase() !== 'ended') { · 下一題：{{ g.next.question.prompt }} }</small></div>
+            <div class="actions"><button class="button subtle" [disabled]="locked()" (click)="openQuiz(quizDialog,'',g.id)">{{ g.issued || phase() === 'ended' ? '查看題單' : '編輯競答' }}</button>
+              @if (activeGroup) {
+                @if (!expanded && !current()?.closedAt) {
+                  <button type="button" class="button secondary" [disabled]="locked()" (click)="close()">停止作答</button>
+                }
+                <ng-container [ngTemplateOutlet]="quizControls" />
+              }
+              @if (phase() === 'active' && g.next && (!activeGroup || current()?.closedAt)) {
+                <button type="button" class="button" [class]="activeGroup && leaderboardShared() ? 'primary' : 'secondary'" [disabled]="!canPublish() || locked()" (click)="nextInGroup(g.id)">{{ g.issued ? '發布下一題' : '開始競答' }}</button>
+              }
+              @if (!g.issued && phase() !== 'ended') {
+                <ng-container [ngTemplateOutlet]="removeControls" [ngTemplateOutletContext]="{$implicit:g.id, quiz:g}" />
+              }
+            </div>
+          </div>
+          <ol class="activity-list room-question-list" [hidden]="!expanded">
+            @for (item of block.items; track item.id) {
+              @if (item.row; as issued) {
+                <ng-container [ngTemplateOutlet]="questionRow" [ngTemplateOutletContext]="{$implicit:issued}" />
+              } @else {
+                <li>
+                  <div class="activity-item-copy">
+                    <strong><span class="question-number">{{ item.number }}.</span> {{ item.question.prompt }}</strong>
+                    <small>組內第 {{ item.order + 1 }} / {{ g.total }} 題 · {{ item.question.seconds || g.settings.seconds }} 秒 · 待發布</small>
+                  </div>
+                  @if (!g.issued && g.total > 1 && phase() !== 'ended') {
+                    <ng-container [ngTemplateOutlet]="removeControls" [ngTemplateOutletContext]="{$implicit:item.id, groupId:g.id}" />
+                  }
+                </li>
+              }
+            }
+          </ol>
+        </li>
+      } @else {
+        <ng-container [ngTemplateOutlet]="questionRow" [ngTemplateOutletContext]="{$implicit:block.row}" />
+      }
     } @empty {
-      <li class="muted">房間還沒有題目。</li>
+      <li class="muted">@if (hideClosed() && closedCount()) { 已隱藏 {{ closedCount() }} 題。 } @else { 房間還沒有題目。 }</li>
     }
   </ul>
 
-  <dialog #details class="activity-dialog activity-detail-dialog" aria-label="題目詳情" (close)="closeDetails()">
+  <dialog #details class="activity-dialog activity-detail-dialog" [attr.aria-label]="detailTitle()" (close)="closeDetails()">
     <div class="detail-heading picker-heading">
-      <h2>{{ detail() === 'round' && displayed()?.form ? '表單詳情' : '題目詳情' }}</h2>
+      <h2>{{ detailTitle() }}</h2>
       <button type="button" class="button subtle" (click)="details.close()">關閉</button>
     </div>
     @if (dialogError()) { <p class="notice error" role="alert">{{ dialogError() }}</p> }
     @if (message() && detail()) { <p class="notice success" role="status">{{ message() }}</p> }
-    @if (detail() === 'draft') {
-      @if (editing()) {
-        <class-pulse-question-editor [questionId]="draftId() ?? ''" [question]="selectedDraft()?.question" [busy]="locked()"
-          (saved)="save($event, details)" (cancelled)="draftId() ? editing.set(false) : details.close()" />
-      } @else if (selectedDraft(); as draft) {
-        <p class="muted">{{ labels[draft.question.kind] }} · {{ draft.question.seconds ? draft.question.seconds + ' 秒' : '不限時' }}</p>
-        <h3 class="activity-prompt draft-title">{{ draft.question.prompt }}</h3>
-        @if (draft.question.image; as image) { <img class="activity-image" [src]="image" alt="題目附圖"> }
-        @if (draft.question.kind === 'rating') {
-          <p class="muted">1–{{ ratingMaximum(draft.question) }} {{ ratingUnit(draft.question) }}</p>
-        } @else if (draftOptions().length) {
-          <ul class="activity-counts">
-            @for (option of draftOptions(); track option[0]) {
-              <li><span>{{ option[1] }}</span>@if (draft.question.correct === option[0]) { <strong>正解 · {{ draft.question.points }} 分</strong> }</li>
-            }
-          </ul>
-        }
-        @if (phase() !== 'ended' && draftId(); as id) {
-          <div class="actions activity-toolbar">
-            @if (phase() === 'active') {
-              <button type="button" class="button primary" [disabled]="locked() || !canPublish()" (click)="publish(id, details)">發布此題</button>
-            }
-            <button type="button" class="button secondary" [disabled]="locked()" (click)="editing.set(true)">編輯</button>
-            <button type="button" class="button subtle" [disabled]="locked() || queue()[0]?.id === id" (click)="move(id, -1)">上移</button>
-            <button type="button" class="button subtle" [disabled]="locked() || queue().at(-1)?.id === id" (click)="move(id, 1)">下移</button>
-            @if (confirmingRemoval()) {
-              <button type="button" class="button danger" [disabled]="locked()" (click)="remove(id, details)">確認移除</button>
-              <button type="button" class="button subtle" (click)="confirmingRemoval.set(false)">取消</button>
-            } @else {
-              <button type="button" class="button subtle" [disabled]="locked()" (click)="confirmingRemoval.set(true)">移除</button>
+    @if (detail() === 'edit' || detail() === 'published') {
+      @if (editorForm(); as form) {
+        <h3 class="activity-prompt draft-title">{{ form.title }}</h3>
+        <p class="muted">{{ editorItems().length }} 題 · {{ form.seconds ? form.seconds + ' 秒' : '不限時' }}</p>
+      }
+      @for (item of editorItems(); track item.id) {
+        <div class="host-question">
+          <div class="question-editor-tools">
+            @if (editorForm()) { <strong>第 {{ $index + 1 }} 題</strong> }
+            @if (item.canCopy) {
+              <ooo-add-to-bank [database]="database()" [source]="editor.currentQuestion" [disabled]="locked()" />
             }
           </div>
-        }
+          <class-pulse-question-editor #editor [inRoom]="true" [previewInstructions]="{courseInstructions:courseInstructions()}" [readOnly]="!canEditDraft()" [materials]="materials()"
+            [questionId]="item.id" [question]="item.question" [busy]="locked()"
+            (saved)="save($event, details)" (cancelled)="details.close()" />
+        </div>
+      }
+      @if (phase() !== 'ended' && canEditDraft() && draftId(); as id) {
+        <div class="actions activity-toolbar">
+          <button type="button" class="button subtle" [disabled]="locked() || queue()[0]?.id === id" (click)="move(id, -1)">上移</button>
+          <button type="button" class="button subtle" [disabled]="locked() || queue().at(-1)?.id === id" (click)="move(id, 1)">下移</button>
+          <ng-container [ngTemplateOutlet]="removeControls" [ngTemplateOutletContext]="{$implicit:id, dialog:details}" />
+        </div>
       }
     } @else if (displayed(); as activity) {
       <div class="detail-heading activity-heading">
         <div>
-          <p class="muted">{{ displayedId() === currentId() ? '目前輪次' : '歷史輪次' }} · {{ submissionCount() }} 份{{ activity.form ? '表單' : '回覆' }}</p>
+          <p class="muted">{{ activity.closedAt || phase() === 'ended' ? '已收題' : '作答中' }} · {{ submissionCount() }} 份{{ activity.form ? '表單' : '回覆' }}
+            @if (activity.speedScoring) { · 限時競答 }
+          </p>
           <h3 class="activity-prompt draft-title">{{ activity.form?.title ?? activity.question?.prompt }}</h3>
           @if (activity.form) { <p class="muted">{{ displayedQuestions().length }} 題</p> }
           @if (activity.resumedAt) { <p class="muted">重新開放 {{ activity.resumedAt | date:'M/d HH:mm' }}</p> }
@@ -94,29 +392,89 @@
             <p class="muted">重新發布自「{{ source.form?.title ?? source.question?.prompt }}」（{{ source.openedAt | date:'M/d HH:mm' }}）</p>
           }
         </div>
-        @if (displayedId() === currentId() && !activity.closedAt) {
+        @if (phase() === 'active' && displayedId() === currentId() && !activity.closedAt) {
           <button type="button" class="button secondary" [disabled]="locked()" (click)="close()">停止作答</button>
         }
       </div>
+      <ng-container [ngTemplateOutlet]="progressControls" [ngTemplateOutletContext]="{$implicit:displayedId()}" />
       @for (question of displayedQuestions(); track question.id; let index = $index) {
         <div class="host-question">
           @if (activity.form) {
             <div class="detail-heading">
               <h4 class="activity-prompt">{{ index + 1 }}. {{ question.question.prompt }}</h4>
               @if (activity.closedAt && phase() === 'active' && displayedId(); as id) {
-                <button type="button" class="button subtle" [disabled]="locked() || !canPublish()" (click)="repeat(id, question.id)">重發此題</button>
+                <button type="button" class="button subtle" [disabled]="locked() || !canPublish()" (click)="repeat(id, question.id)">重新作答這一題</button>
               }
             </div>
           }
-          @if (question.question.image; as image) { <img class="activity-image" [src]="image" alt="題目附圖"> }
+          @if (replay(); as review) {
+            @if (review.info.round === displayedId() && review.info.question === question.id) {
+              <ng-container [ngTemplateOutlet]="replayControls" />
+            }
+          }
+          @if (showcase()?.activityId===displayedId() && showcase()?.questionId===question.id) {
+            <ng-container [ngTemplateOutlet]="showcaseControls" />
+          }
+          <ooo-room-question-details [database]="database()" [question]="question.question" [source]="question.source"
+            [disabled]="locked()" [inForm]="!!activity.form" />
+          <hr class="question-results-divider">
           <class-pulse-activity-results [question]="question.question" [result]="question.result" />
+          <ng-container [ngTemplateOutlet]="questionTools" [ngTemplateOutletContext]="{$implicit:question,activity:activity}" />
+          @if (question.frequencies.length && question.lines.length) {
+            <details class="activity-replies">
+              <summary>{{ question.question.kind === 'cloud' ? '整理文字雲' : '各項回答分布' }}</summary>
+              @if (question.question.kind === 'cloud') {
+                <p>相同顯示詞會合併，清空可隱藏。公布時採用整理後的詞頻，原始作答保留。</p>
+                <label class="activity-check"><input type="checkbox" [(ngModel)]="rawWords">預覽原始詞頻</label>
+              }
+              @for (group of question.frequencies; track $index) {
+                <h4>{{ group.label }}</h4>
+                @for (row of group.rows; track row[0]) {
+                  <div class="pair-row">
+                    <span>{{ row[0] }} · {{ row[1] }} 次</span>
+                    @if (question.question.kind === 'cloud') {
+                      <input #word maxlength="40" [value]="wordEdits()[question.id]?.get(row[0]) ?? row[0]"
+                        [attr.aria-label]="'顯示詞 '+row[0]" (change)="editWord(question.id,row[0],word.value)">
+                    }
+                  </div>
+                }
+              }
+            </details>
+          }
+          @if (question.question.kind === 'drawing' && question.lines.length) {
+            <details>
+              <summary>作品牆（僅教師）</summary>
+              <div class="drawing-wall">
+                @for (reply of question.lines; track reply.id) {
+                  @if (reply.drawing) { <figure><ooo-drawing-preview [fields]="reply.drawing" [background]="question.question.image" /><figcaption>{{ reply.name }}</figcaption></figure> }
+                }
+              </div>
+            </details>
+          }
           @if (question.lines.length) {
             <details class="activity-replies">
               <summary>個別回覆</summary>
               <ul class="activity-list">
                 @for (reply of question.lines; track reply.id) {
-                  <li><strong>{{ reply.name }}</strong><span>{{ reply.value }}</span>
-                    @if (reply.score !== undefined) { <span>{{ reply.score }} 分</span> }
+                  <li><strong>{{ reply.name }}</strong><span class="activity-prompt">{{ reply.value }}{{ reply.details }}</span>
+                    @if (reply.drawing) { <ooo-drawing-preview [fields]="reply.drawing" [background]="question.question.image" alt="繪圖作答" /> }
+                    @if (question.manualPoints && activity.closedAt && phase() === 'active') {
+                      <div class="actions">
+                        <input type="number" #score min="0" [step]="question.source.scoreStep ?? 1" [max]="question.manualPoints" [value]="reply.score ?? ''" style="width:6em" [attr.aria-label]="reply.score === undefined ? '輸入分數' : '調整分數'">
+                        / {{ question.manualPoints }}
+                        <button type="button" class="button secondary" [disabled]="locked()" (click)="mark(question.id,reply.id,reply.receivedAt,score.valueAsNumber,question.manualPoints,question.source.scoreStep)">{{ reply.score === undefined ? '送出給分' : '更新分數' }}</button>
+                      </div>
+                    }
+                    @if (reply.score !== undefined) { <span>{{ reply.gradeLabel ? reply.gradeLabel + ' · ' : '' }}{{ reply.score }} 分</span> }
+                    @if (activity.closedAt && phase()==='active' && question.hasPersonalResult) {
+                      <ooo-personal-result [database]="database()" [uid]="reply.id" [graded]="reply.score!==undefined"
+                        [target]="{room:roomId(),round:displayedId()!,question:question.id,closedAt:activity.closedAt}" />
+                    }
+                    @if (reply.review?.basis) {
+                      <small class="activity-prompt">{{ reply.score === undefined ? '待教師處理' : '原 AI 評分依據' }}（僅教師可見）　{{ reply.review?.basis }}</small>
+                    } @else if (reply.review?.state === 'sending' && reply.score === undefined) {
+                      <small>尚未收到 AI 評分結果</small>
+                    }
                   </li>
                 }
               </ul>
@@ -124,39 +482,40 @@
           }
         </div>
       }
-      @if (activity.closedAt) {
+      @if (activity.closedAt && (displayedId() !== currentId() || !leaderboardShared())) {
+        @let live = phase() === 'active' && displayedId() === currentId();
+        @let visible = live && !replay() && !!(activity.result || activity.formResult) && !displayEnded();
         <div class="actions activity-toolbar">
-          @if (hasQuiz()) {
-            <label class="activity-check"><input type="checkbox" [(ngModel)]="revealAnswer">一併公布正解與個人得分</label>
+          @let question = displayedQuestions()[0]?.id;
+          @if (live && question && hasQuiz()) {
+            <label class="activity-check"><input type="checkbox" #detailKey [disabled]="locked()" [checked]="reveal(displayedId()!,question)"
+              (change)="changeReveal(displayedId()!,question,visible,detailKey)">含正解</label>
           }
-          <button type="button" class="button secondary" [disabled]="locked()" (click)="release()">{{ resultActionLabel() }}</button>
-          @if (phase() === 'active' && displayedId() === currentId() && (activity.result || activity.formResult) && !displayEnded()) {
-            <button type="button" class="button subtle" [disabled]="locked()" (click)="endDisplay()">結束公布內容</button>
+          @if (live && question && !visible) {
+            <button type="button" class="button secondary" [disabled]="locked()" (click)="present(displayedId()!,question)">公布統計結果</button>
+          } @else if (editedWords() && question) {
+            <button type="button" class="button secondary" [disabled]="locked()" (click)="present(displayedId()!,replay()?.info?.question ?? question)">儲存變更</button>
+          }
+          @if (visible) {
+            <button type="button" class="button subtle" [disabled]="locked()" (click)="endDisplay()">結束公布</button>
           }
         </div>
-        @if (phase() === 'active' && displayedId(); as id) {
-          <div class="actions activity-toolbar">
-            <button type="button" class="button secondary" [disabled]="locked() || !canPublish()" (click)="resume(id)">重新開放 · 保留回覆</button>
-            <button type="button" class="button secondary" [disabled]="locked() || !canPublish()" (click)="repeat(id)">重新發布 · 重新作答</button>
-          </div>
+        @if (!activity.speedScoring && phase() === 'active' && displayedId(); as id) {
+          <details class="activity-replies restart-options">
+            <summary>重新作答</summary>
+            <ng-container [ngTemplateOutlet]="repeatTools" [ngTemplateOutletContext]="{$implicit:id}" />
+          </details>
         }
       }
     }
   </dialog>
 
-  <dialog #progressDialog class="activity-dialog" aria-labelledby="response-settings-title">
-    <h2 id="response-settings-title">作答設定</h2>
-    @if (dialogError()) { <p class="notice error" role="alert">{{ dialogError() }}</p> }
-    <form class="activity-editor" (ngSubmit)="saveProgress(progressDialog)">
-      <label class="activity-check"><input type="checkbox" name="showProgress" [(ngModel)]="showProgress">在題目上顯示即時作答進度</label>
-      @if (showProgress) {
-        <p class="muted">參與者和投影會看到目前已提交的人數比例，選擇題也會顯示各選項的票數和比例。</p>
-      }
-      <div class="actions">
-        <button type="submit" class="button primary" [disabled]="locked()">儲存</button>
-        <button type="button" class="button subtle" (click)="progressDialog.close()">取消</button>
-      </div>
-    </form>
+  <dialog #quizDialog class="activity-dialog" aria-label="競答設定" (close)="quizSetup.set(null)">
+    @if (quizSetup() !== null) {
+      <ooo-live-quiz-setup [courseInstructions]="courseInstructions()" [database]="database()" [roomId]="roomId()" [queue]="queue()" [preferred]="quizSetup() ?? ''"
+        [existingGroup]="editGroup()" [started]="!!editGroup()?.issued || phase() === 'ended'" [phase]="phase()" [canPublish]="canPublish()" [locked]="locked()"
+        (closed)="quizDialog.close()" (saved)="message.set($event); quizDialog.close()" />
+    }
   </dialog>
 
   <dialog #picker class="activity-dialog" aria-label="從題組帶入" (close)="pickerOpen.set(false)">

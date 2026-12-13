@@ -1,6 +1,6 @@
 <div class="detail-heading picker-heading">
-  <h2>{{ source() === 'set' ? '從題組帶入' : '從題庫選題' }}</h2>
-  <button type="button" class="button subtle" [disabled]="busy()" (click)="cancelled.emit()">關閉</button>
+  <h2>{{ quizOnly() ? '從既有題組加入' : source() === 'set' ? '從題組帶入' : '從題庫選題' }}</h2>
+  <button type="button" class="button subtle" [disabled]="busy()" (click)="cancelled.emit()">{{ quizOnly() ? '回到競答' : '關閉' }}</button>
 </div>
 @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
 @if (loading()) {
@@ -13,8 +13,9 @@
     </select>
   </div>
   @if (source() === 'set' && available().length > limit()) {
-    <p class="muted">待發布清單還可放 {{ limit() }} 題。</p>
+    <p class="muted">還可加入 {{ limit() }} 題。</p>
   }
+  @if (quizOnly()) { <p class="muted">共 {{ questions().length }} 題，其中 {{ eligible().length }} 題可用於競答。</p> }
   <div class="actions activity-toolbar">
     <button type="button" class="button subtle" [disabled]="busy() || !available().length" (click)="chooseVisible(true)">全選這一組</button>
     <button type="button" class="button subtle" [disabled]="busy() || !available().length" (click)="chooseVisible(false)">取消這一組</button>
@@ -24,9 +25,9 @@
       <li>
         <label class="picker-question">
           <input type="checkbox" [checked]="existing().includes(question.id) || checked().includes(question.id)"
-            [disabled]="busy() || existing().includes(question.id) || (!checked().includes(question.id) && checked().length >= limit())"
+            [disabled]="busy() || (quizOnly() && !isQuizQuestion(question)) || existing().includes(question.id) || (!checked().includes(question.id) && checked().length >= limit())"
             (change)="toggle(question.id)">
-          <span><strong>{{ question.prompt }}</strong><small>{{ labels[question.kind] }} @if (existing().includes(question.id)) { · 已在題組 }</small></span>
+          <span><strong>{{ question.prompt }}</strong><small>{{ labels[question.kind] }} @if (quizOnly() && !isQuizQuestion(question)) { · 不適用競答 } @else if (existing().includes(question.id)) { · 已加入 }</small></span>
         </label>
       </li>
     } @empty {
@@ -36,7 +37,7 @@
   <div class="actions picker-footer">
     <span class="muted" aria-live="polite">已選 {{ checked().length }} 題</span>
     <button type="button" class="button primary" [disabled]="busy() || !checked().length || checked().length > limit()" (click)="confirm()">
-      {{ source() === 'set' ? '帶入房間' : '加入題組' }}
+      {{ quizOnly() ? '加入這組競答' : source() === 'set' ? '帶入房間' : '加入題組' }}
     </button>
   </div>
 } @else if (!error()) {

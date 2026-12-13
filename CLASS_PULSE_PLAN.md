@@ -1,14 +1,14 @@
 # oOo InterAct 專案規劃
 
-整理日期 2026-12-10
+更新日期 2026-12-12
 
 ## 1. 產品定位與規劃狀態
 
-oOo InterAct 是部署在 **GitHub Pages 的公開 Angular ＋ TypeScript 靜態網站**。每位教師用自己的 Gmail 帳號開通 Google Cloud 與 Firebase，在網頁貼上 Firebase 公開設定，透過同一次 Google 登入取得教師身分及 Drive 權限。學生從同一個公開網站掃 QR Code 或輸入房間 Key 加入。房間互動紀錄保存於房主自己的 Google Drive。架構優先使用 Google 服務的免費用量。[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+oOo InterAct 是部署在 **GitHub Pages 的公開 Angular ＋ TypeScript 靜態網站**。每位教師用自己的 Gmail 帳號開通 Google Cloud 與 Firebase，在網頁貼上 Firebase 公開設定，透過同一次 Google 登入取得教師身分並申請 Drive 與 Gemini 權限。學生從同一個公開網站掃 QR Code 或輸入房間 Key 加入。房間互動紀錄保存於房主自己的 Google Drive。架構優先使用 Google 服務的免費用量。[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
 
-- **確認需求**　GitHub Pages 公開純前端、教師以自己的 Gmail 設定 Google Cloud／Firebase、啟用 Drive API 和 Sheets API、支援 Google 登入及同帳號的 Drive 授權。教師自己開房，學生掃 QR Code 或輸入房間 Key 加入，房間由教師設定為匿名或記名。
+- **確認需求**　GitHub Pages 公開純前端、教師以自己的 Gmail 設定 Google Cloud／Firebase、啟用 Drive、Sheets、Gemini 和 Cloud Resource Manager API，教師登入時一併申請 Drive 與 Gemini 授權。教師自己開房，學生掃 QR Code 或輸入房間 Key 加入，房間由教師設定為匿名或記名。
 - **設計建議**　Firebase Authentication 管理各房間的 Google 與匿名身分，Realtime Database（RTDB）同步即時狀態。Drive 保存封存資料，Sheets 提供表格化檢視與設定匯入／匯出。
-- **待決事項**　見第 11 節，包含網域的含義、記名欄位、保留期限、圖片授權及 Sheets 同步方式。
+- **待決事項**　見第 11 節，包含網域的含義、記名欄位、保留期限、圖片清理及 Sheets 同步方式。
 
 依據為原始對話及本次確認的教師自備專案模式。[課程互動工具規劃](chatgpt-conversation://6b1a6516-7b20-83ee-85e6-719ad8795e04)
 
@@ -16,11 +16,12 @@ oOo InterAct 是部署在 **GitHub Pages 的公開 Angular ＋ TypeScript 靜態
 
 | 範圍 | 需求 |
 | --- | --- |
-| 部署與費用 | GitHub Pages 公開提供靜態 Angular 網站。瀏覽器直接呼叫各教師設定的 Google／Firebase 服務，優先採免費方案及用量。 |
+| 部署與費用 | GitHub Pages 公開提供靜態 Angular 網站。只納入所需功能有免費版本或持續提供免費額度的服務。可保留有付費升級的服務，註明免費額度、帳單要求及超額處理方式。 |
+| AI 點評權限 | 只有房主可以發起使用教師 AI 額度的請求。匿名及 Google 記名學員均不得直接呼叫或透過提交答案等操作間接觸發。免費額度也適用此限制。 |
 | 教師管理權 | 每位教師以自己的 Gmail 設定 Google Cloud 專案、OAuth 及 API，在網站填入 Firebase 公開設定，再一次登入及授權。完成專案設定與房主身分綁定後，由該教師在網頁自行管理房間。 |
 | 教師工作空間 | 教師可在自己的工作空間管理課程、獨立房間、題庫、活動與歷史紀錄。不同教師各自持有專案、資料與 Drive 檔案。 |
 | 房間與參與 | 房主分享 QR Code 或房間 Key。學生掃碼，或從公開首頁輸入一組房間 Key，即可進入該場次的加入流程。房主可開放訪客匿名加入，或要求參與者登入 Google 帳號記名。網域限制依所選登入模式與網域條件執行。 |
-| 活動操作 | 教師可在分類題庫預先出題，把整堂課要用的題目排成題組，並在開新房時一次帶入全部題目。教師可逐題發布、設定限時或不限時、標準答案與評分，並控制學生端結果顯示。題幹或選項可使用 Drive 圖片或小型 Base64 圖片。 |
+| 活動操作 | 教師可在分類題庫預先出題，把整堂課要用的題目排成題組，並在開新房時一次帶入全部題目。教師可逐題發布、設定限時或不限時、標準答案與評分，並控制學生端結果顯示。題幹與選項使用 Google Drive 圖片連結。 |
 | 顯示介面 | 提供房主控制台、學生端及投影視圖。控制台可顯示公開投影預覽，也可另開獨立投影視窗。 |
 | 資料與紀錄 | 即時服務處理房間狀態與當場回覆。每個房間以 Google Sheets 封存在管理者自己的 Drive，按課名分資料夾。題庫與設定匯入另列後續。 |
 
@@ -28,12 +29,12 @@ oOo InterAct 是部署在 **GitHub Pages 的公開 Angular ＋ TypeScript 靜態
 
 ### 3.1 教師一次性設定
 
-1. 以自己的 Gmail 登入 Google Cloud Console，建立或選用專案。在該專案啟用 **Google Drive API** 和 **Google Sheets API**。OAuth 同意畫面若使用測試模式，將教師帳號列為測試使用者。[啟用 Google Workspace API](https://developers.google.com/workspace/guides/enable-apis)
+1. 以自己的 Google 帳號登入 Google Cloud Console，建立或選用專案。依[工作台設定指南](README.md#活動工作台一次性設定)在同一專案啟用 **Google Drive API**、**Google Sheets API**、**Gemini API** 和 **Cloud Resource Manager API**。Firebase 公開金鑰排除 Gemini API。OAuth 同意畫面若使用測試模式，將教師帳號列為測試使用者。[啟用 Google Workspace API](https://developers.google.com/workspace/guides/enable-apis)
 2. 將 Firebase 加到教師自己的 Google Cloud 專案，註冊 Firebase Web App，啟用 Google 登入與訪客所需的匿名驗證，建立 RTDB，並設定 Firebase 授權網域。教師依工作台的設定指南貼上 Firebase Web App 公開設定。[Firebase Web App 設定](https://firebase.google.com/docs/web/setup)
 3. 教師先用 Google 帳號登入自己專案的 Firebase Authentication。在 Firebase Console 確認該帳號的 UID，將 UID 綁定到專案受保護的房主管理設定，再部署開房及參與所需的安全規則。建議提供逐步設定頁與連線檢查，協助教師辨識缺少的設定。
-4. 教師用自己的 Gmail 在網站登入，同時授予 Drive 檔案權限。網站依該 Firebase 專案已綁定的房主 UID 允許開房。Drive 權限失效時，教師可用相同帳號從工作台續期。
+4. 教師用自己的 Gmail 在網站登入，同時申請 Drive 檔案、Google Cloud 唯讀與 Gemini 權限。網站依該 Firebase 專案已綁定的房主 UID 允許開房。授權失效時，教師可在工作台一次補授權。
 
-Firebase Authentication 管理各專案的登入身分與 UID。教師登入使用該專案 Google 提供者的 OAuth 用戶端，並一併請求 Drive 檔案權限。Firebase Web App 設定可供瀏覽器使用，OAuth 用戶端密鑰、服務帳戶金鑰及權杖屬私密資料。[Firebase 與 Google Cloud 專案](https://firebase.google.com/docs/projects/learn-more) · [Firebase Google 登入](https://firebase.google.com/docs/auth/web/google-signin) · [Firebase API 金鑰](https://firebase.google.com/docs/projects/api-keys)
+Firebase Authentication 管理各專案的登入身分與 UID。教師登入使用該專案 Google 提供者的 OAuth 用戶端，並一併請求 Drive 與 Gemini 所需的權限。Firebase Web App 設定可供瀏覽器使用，OAuth 用戶端密鑰、服務帳戶金鑰及權杖屬私密資料。[Firebase 與 Google Cloud 專案](https://firebase.google.com/docs/projects/learn-more) · [Firebase Google 登入](https://firebase.google.com/docs/auth/web/google-signin) · [Firebase API 金鑰](https://firebase.google.com/docs/projects/api-keys)
 
 ### 3.2 教師日常操作
 
@@ -48,7 +49,7 @@ Firebase Authentication 管理各專案的登入身分與 UID。教師登入使�
 | --- | --- |
 | 房主控制台 | 管理房間、發布題目、查看參與與回覆、評分、控制公布結果及執行封存。可內嵌投影預覽。 |
 | 學生端 | 掃 QR Code 或在首頁輸入房間 Key，依房間政策加入，並查看等候、作答、送出、結束、重連及允許公布的結果。 |
-| 投影視圖 | 使用同一份公開顯示資料，獨立視窗可呈現題目、倒數、QR Code 與准許公布的統計。投影用的連結權限與有效期待決。 |
+| 投影視圖 | 使用同一份公開顯示資料，獨立視窗可呈現題目、倒數與准許公布的統計。QR Code 預設隱藏，由房主在工作台按「投影 QR Code」或「收起 QR Code」。展示作品依投影尺寸和份數排列。投影畫面會即時跟隨同一瀏覽器中工作台的主題配色。 |
 
 ## 4. 訪客、Google 記名與網域
 
@@ -65,20 +66,22 @@ Firebase Authentication 管理各專案的登入身分與 UID。教師登入使�
 ## 5. 題庫、圖片、活動與結果
 
 - **分類題庫**　教師可依課程、單元或主題建立分類，按分類瀏覽、新增與編輯題目。每道題各自保存題型、題幹、選項與圖片，以及適用的標準答案、配分和作答時間。
+- **房間題目**　按「題目」開啟同一份表單，發布前可編輯，發布後唯讀。「查看」保留完整題目、教師設定、作答統計及點評操作。房間結束後仍可修改原有待發布題目。已發布的單題及表單子題唯讀。兩者皆可個別加入既有或新建的題庫分類。另存時保留題目層級的指示，排除課程與分類層級指示、回覆、成績及 AI 產生的評語。同分類內容完全相同時略過。
 - **整堂課題組**　教師可從分類題庫選題，將整堂課要用的題目排序並存成可重用的題組。同一道題可用於多個題組。開新房時套用題組，依原順序複製所有題目及其設定。每個房間有自己的題目草稿，開房後可微調當場用題，題庫的後續修改用於之後開的房間。
 - **從列表發布**　房間進行中仍可帶入整個題組或選定的題目。草稿只供管理者查看。管理者可在房間列表選定任一題發布，也可將多題組成一張表單，依房間內的編排一次發布。已發布項目在同一列表以灰底區分，並可開窗查看題目、回覆與統計。標準答案與配分在允許公布前獨立存放。
-- **圖片**　教師可挑選自己的 Drive 檔案，或上傳大小受限的小型 Base64 圖片。Drive 私有檔案的教師授權只供教師端使用。匿名參與者所需圖片可由教師明確選用可分享素材，或將小圖放入該房間成員可讀的資料區。圖片的可見範圍、大小上限、歷史保留與刪除規則待決。
+- **圖片**　教師可貼上 Google Drive 圖片連結或上傳 50 MB 以下的 PNG、JPEG、WebP。題幹、選項與底圖只存連結。既有連結沿用原權限。新檔案依 Google 回傳並經帳號核對的機構網域預設為機構內知道連結者可檢視，不以信箱尾碼猜測。不自動對外分享，教師須明確選擇才開放給任何知道連結的人。資料夾保持私人，教師授權不傳給學員。匿名訪客仍須滿足該檔案的 Drive 權限。
+- **繪圖**　作答畫布為 1200 × 810。只擷取透明筆跡有內容的範圍，Base64 筆跡與其原位置一併保留。底圖獨立顯示，不重複存入學員答案。清除或擦除全部筆跡視為未作答。
 - **作答時間與重開**　單題或表單可限時，表單共用一個時限。學生可以修改本次開放期間送出的答案，時限到或停止作答後鎖定。重新開放同一輪時，保留已鎖定的答案，允許未作答的人或空白欄位補答，限時重新倒數。重新發布建立新輪次，所有參與者都可重新作答。
 - **答案、評分與彙整**　學生提交內容以活動與參與者為鍵，用規則限制寫入自己的答案。房主瀏覽器可讀取私有答案、計算分數及統計，再發布核准的公開部分。需要房主瀏覽器執行的結算可在教師重連後完成。
 - **結果公開**　已公布的題目與表單逐題以長條圖呈現回覆數及比例。現行流程由管理者收題後手動公布，測驗可一併公布正解與個人得分。其他公布時點與投影控制另行評估。
-- **活動模組**　先以投票、測驗、簽到、問答驗證共同的準備、發布、作答、停止、公布、封存流程。文字雲、分組、協作白板、程式設計活動及 AI 功能依各自的純前端可行性與費用另行評估。專案內的助教／共同授課權限，以及由教師授權的 Google Classroom 名單匯入，可作為後續選項。[Google Classroom 名單 API](https://developers.google.com/workspace/classroom/reference/rest/v1/courses.students/list)
+- **活動模組**　先以投票、測驗、簽到、提問驗證共同的準備、發布、作答、停止、公布、封存流程。AI 點評接續活動結果分析，規劃見第 10.7 節。文字雲、分組、協作白板和程式設計活動依各自的純前端可行性與免費用量評估。專案內的助教／共同授課權限，以及由教師授權的 Google Classroom 名單匯入，可作為後續選項。[Google Classroom 名單 API](https://developers.google.com/workspace/classroom/reference/rest/v1/courses.students/list)
 
 ## 6. 技術架構與資料分工
 
 | 元件 | 職責 |
 | --- | --- |
 | Angular ＋ TypeScript | 為 GitHub Pages 建置公開靜態網站，提供教師設定、登入、工作台、加入、學生與投影畫面。教師端依輸入的設定連線；學生端依 QR Code 或房間 Key 載入對應專案的公開設定。 |
-| 教師的 Google Cloud 專案 | 持有 OAuth 用戶端、同意畫面及 Drive／Sheets API 設定。由教師控制授權及用量。 |
+| 教師的 Google Cloud 專案 | 持有 OAuth 用戶端、同意畫面及 Drive、Sheets、Gemini 和 Cloud Resource Manager API 設定。由教師控制授權及用量。AI 點評的授權驗收見第 10.7 節。 |
 | 教師專案的 Firebase Authentication | 建議提供 Google 登入與匿名身分。管理操作依該專案受保護的房主 UID 驗證。 |
 | 教師專案的 Realtime Database | 建議作為房間狀態、邀請、參與、在線、即時作答與結果公布的主庫。存取及狀態轉換由 Security Rules 驗證。 |
 | 教師自己的 Google Drive | 長期保存房間互動紀錄、設定及可重用資料。由教師瀏覽器透過 Drive API 保存已結束場次。 |
@@ -88,15 +91,17 @@ Firebase Authentication 管理各專案的登入身分與 UID。教師登入使�
 
 ### 6.1 Drive 封存及 Sheets 用途
 
-- **Drive 是長期保存位置。** 每間房間各存一份 Google Sheets，路徑為「我的雲端硬碟／活動互動紀錄／課名／房間名稱」。獨立活動放到「未分類」。目前保存「場次」與「參與紀錄」，題目、回覆與成績隨活動模組擴充。[在 Drive 資料夾建立試算表](https://developers.google.com/workspace/sheets/api/guides/create)
+- **資料夾配置**　同一個專案將平台產生的檔案集中在「我的雲端硬碟／oOo InterAct」下。按需建立「教學資料備份」、「題目圖片」與「活動互動紀錄」。教師可在「題庫與題組」頁首手動備份課程、題庫與題組為 JSON，不含學員資料。舊目錄不移轉。
+
+- **Drive 是長期保存位置。** 每間房間各存一份 Google Sheets，路徑為「我的雲端硬碟／oOo InterAct／活動互動紀錄／課名／房間名稱」。獨立活動放到「未分類」。目前保存「場次」與「參與紀錄」，題目、回覆與成績隨活動模組擴充。[在 Drive 資料夾建立試算表](https://developers.google.com/workspace/sheets/api/guides/create)
 - **RTDB 是即時主庫。** 房間結束後，由管理者瀏覽器將場次資料寫入 Sheets。目錄建立前先保留資料夾 ID。試算表由 Drive 配發 ID，若建立結果未確認，重試時按房間識別欄位核對 Drive 檔案，再更新該房間的試算表連結和封存狀態。封存完成前仍可重試。[Drive 檔案 ID](https://developers.google.com/workspace/drive/api/guides/create-file) · [Sheets 批次更新](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate)
 - **Sheets 匯入列為後續。** 課程／房間設定、題庫或模板的批次匯入需預覽及驗證欄位。日後若加上自動同步，再定義覆寫與衝突處理。[Sheets API 授權範圍](https://developers.google.com/workspace/sheets/api/scopes) · [Sheets API 用量限制](https://developers.google.com/workspace/sheets/api/limits)
 
-### 6.2 瀏覽器中的教師 Drive 授權
+### 6.2 教師登入時一併授權 Drive 與 Gemini
 
-教師透過 Firebase 的 Google 提供者登入時，一併請求每檔權限 `drive.file`。oOo InterAct 使用該次登入傳回的 Google 存取權杖，確認 Drive 帳號與教師登入帳號相同，再建立及讀寫已授權檔案。工作台顯示封存狀態。
+教師透過 Firebase 的 Google 提供者登入時，一併請求 `drive.file`、`cloud-platform.read-only` 和 `generative-language.retriever`。oOo InterAct 使用該次登入傳回的 Google 存取權杖，確認 Drive 帳號與教師登入帳號相同，再建立及讀寫已授權檔案。工作台顯示封存狀態。
 
-Drive 存取權杖保存在教師工作台的記憶體。離開工作台、重新載入頁面或權杖失效後，可從工作台用相同 Google 帳號續期。房主頁面關閉期間，待封存資料保存在 RTDB，待房主回來接續。[Firebase Google 登入與 OAuth 權杖](https://firebase.google.com/docs/auth/web/google-signin) · [Drive API 檔案授權](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+兩項服務共用的 OAuth 存取權杖只保存在當前教師頁面的記憶體。離開工作台、重新載入頁面或權杖失效後，可從工作台用相同 Google 帳號續期。房主頁面關閉期間，待封存資料保存在 RTDB，待房主回來接續。[Firebase Google 登入與 OAuth 權杖](https://firebase.google.com/docs/auth/web/google-signin) · [Drive API 檔案授權](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
 
 ## 7. 資料模型與生命週期
 
@@ -126,32 +131,36 @@ Drive 存取權杖保存在教師工作台的記憶體。離開工作台、重�
 
 驗收要直接檢查主庫是否拒絕跨專案管理、訪客加入記名房、偽造房主或成員欄位、讀取未公布答案及逾時提交。UI 隱藏按鈕之外，資料庫規則需直接驗證操作。[RTDB 規則與條件](https://firebase.google.com/docs/database/security/rules-conditions) · [RTDB Security Rules API](https://firebase.google.com/docs/reference/security/database)
 
-## 9. 靜態部署與免費優先
+## 9. 靜態部署與免費用量
+
+逐項確認實際使用的功能有免費版本或定期更新的免費額度。只有限時試用、一次性贈金或必須付費才能使用的功能不列入。優先採用免綁帳單的設定。若免費額度附帶帳單要求，須在啟用前說明超額費用，系統不自動切換計費方案。
 
 - **GitHub Pages**　公開部署一份 Angular 靜態網站。各教師在自己的 Firebase 專案將網站主機名稱加入 Authentication 授權網域。建議加入頁使用雜湊路由，讓 QR Code 連結可從專案網站的固定入口直接開啟與重新整理。手機瀏覽器的 Google 登入列入驗收。[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [Angular 雜湊路由](https://angular.dev/api/router/withHashLocation) · [Firebase 登入重新導向設定](https://firebase.google.com/docs/auth/web/redirect-best-practices)
 - **免費方案**　建議先用 Firebase Spark 試行。官方 RTDB 限制資料列出 Spark 單一資料庫最多 100 條同時連線，教師、投影與多個分頁皆可能占用連線。亦須量測儲存、下載流量及教師 Drive 空間，並檢查 Drive／Sheets API 配額與 Google Workspace 的 OAuth 政策。[Firebase 方案](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans) · [RTDB 用量限制](https://firebase.google.com/docs/database/usage/limits)
-- **容量與清理**　先以約 30 位學生的單房測試。只監聽必要路徑，避免隨狀態更新重送圖片及歷史資料。Drive 封存確認後，按房主設定清理 RTDB 的暫存資料。超出免費用量時，由各教師專案的管理者評估容量及方案。
+- **容量與清理**　先以約 30 位學生的單房測試。只監聽必要路徑，避免隨狀態更新重送圖片及歷史資料。Drive 封存確認後，按房主設定清理 RTDB 的暫存資料。遇到用量限制時，指出受影響的功能及重試方式。未獲資料庫確認的回覆不得顯示已送出。
 
 ## 10. 開發階段與 MVP 驗收
 
 | 階段 | 交付重點 |
 | --- | --- |
 | 1．教師自備專案與即時房間 | GitHub Pages 上的 Angular 靜態前端、教師設定與登入、自行開房、QR Code 與房間 Key、訪客與 Google 記名加入、房間狀態、在線與重連、最小 Drive 封存流程。 |
-| 2．實際課堂活動 | 分類題庫、整堂課題組、開房時整組帶入、活動編輯器、發題、投票及測驗、限時、標準答案、評分、結果公布、投影、小型圖片與活動紀錄封存。再加入簽到及問答。 |
-| 3．跨堂管理與資料整合 | 課程模板、完整歷史與名單、Drive 圖片選取、Sheets 的設定匯入。按查詢量評估 Firestore。 |
-| 4．進階活動 | 文字雲、分組、協作白板及程式設計任務。其他選用功能依免費優先原則及各教師專案的授權條件評估。 |
+| 2．實際課堂活動 | 分類題庫與題組、投票、測驗、評分、簽到、提問、表單、投影、圖片及封存。收尾時一起驗證 Live Quiz 限時競答、Session Analytics 活動結果分析和作答顯示設定。 |
+| 2.5．Gemini AI 點評 | 優先驗證房主專屬授權與免費額度，接續模型選擇、全班逐題點評、教師審閱及公布。見第 10.7 節。 |
+| 3．跨堂管理與資料整合 | 先做課程模板與跨堂歷史、名單，再做 Sheets 題庫及設定匯入預覽、Drive 圖片選取。按查詢量評估 Firestore 的免費用量。 |
+| 4．進階活動 | 先做文字雲與分組，再評估協作白板及程式設計任務能否在免費用量內支援一堂課。 |
 
 ### 10.1 教師設定與登入
 
 **開發步驟**
 
-1. 建立教師設定頁，輸入並檢查自己的 Firebase Web App 公開設定。提供 Google Cloud／Firebase 的一次性設定指南，涵蓋 Drive API、Sheets API、Google 第三方登入、匿名驗證及 RTDB，並在房主設定提供一鍵複製完整資料庫規則。
+1. 建立教師設定頁，輸入並檢查自己的 Firebase Web App 公開設定。提供 Google Cloud／Firebase 的一次性設定指南，涵蓋 Drive、Sheets、Gemini、Cloud Resource Manager 四項 API、Google 第三方登入、匿名驗證及 RTDB，並在房主設定提供一鍵複製完整資料庫規則。
 2. 在各教師指定的 Firebase 專案執行 Google 登入，提示該身分是否已綁定房主權限。從 Firebase Console 完成房主 UID 綁定後，在工作台按「重新檢查權限」即可開房。
 3. 教師可重開原專案的工作台、查看自有房間，也可登出或切換自己的專案設定。房主操作均由各自專案的規則校驗。
 
 **驗收條件**
 
-- 兩名教師各用自己的 Gmail 建立及設定 Google Cloud／Firebase 專案，在同一個 GitHub Pages 網站貼上各自的 Firebase 設定，一次登入並授予各自的 Drive 權限，通過房主檢查後即可開房。
+- 兩名教師各用自己的 Gmail 建立及設定 Google Cloud／Firebase 專案，在同一個 GitHub Pages 網站貼上各自的 Firebase 設定，教師登入時一次申請 Drive 與 Gemini 所需的權限，通過房主檢查後即可開房。
+- 登入與補授權不會生成內容。同一工作台內上傳圖片、AI 評分、全班點評和個人評語共用授權，權杖失效時可以一次補授權。學員登入不會申請教師權限。
 - 授權網域或 Firebase 設定有誤時，畫面提供可修正的提示。修正後可重新登入，既有房間在重新整理後可查回。
 - 教師甲從教師乙的專案使用 Google 登入時，即使已取得該專案的 Firebase 登入身分，房主操作仍由教師乙的專案規則拒絕。
 
@@ -220,6 +229,79 @@ Drive 存取權杖保存在教師工作台的記憶體。離開工作台、重�
 - 開始房間後可追加整個題組或個別題目。從列表挑選任一題直接發布，也可選擇多題組成表單，依房間內的順序顯示。
 - 學生只能讀到已發布的題目及獲准公布的圖表。停止作答前能修改本輪答案，重新開放後已鎖定的答案維持原值。重新發布的新輪次與原輪次的回覆分開計算。
 
+### 10.7 Gemini AI 點評實作階段
+
+**課堂點評流程**　教師備課時選定全班點評、AI 評分與個人評語，收題後按一次「AI 點評」便會公布目前題目結果，並依設定完成所有項目。只要統計時可直接按「公布統計結果」，不觸發 AI。學生作答、重連或教師切換畫面也不會觸發生成。
+
+**現有基礎**　網站共用同一份 GitHub Pages，每位房主使用自己的 Firebase／Google Cloud 專案。工作台和活動結果分析均會檢查 `oOoInterAct/ownerUid`。設定指南第 4 步已列出四項 API。教師登入時一併申請 Drive 與 Gemini 權限，服務狀態分別列出。每次課堂任務仍會驗證房主與專案權限。實際機構帳號和用量歸屬仍待驗收。
+
+#### 第一階段　驗證教師身分、生成與免費額度
+
+**本機實作進度**　[教師登入與授權](README.md#教師登入與授權)自動核對帳號與專案用量權限。登入不產生內容，教師在收題後由題目啟動 AI 點評。正式驗收使用測試房間與虛構資料。
+
+| 驗證項目 | 證據與狀態 |
+| --- | --- |
+| 房主 UID、其他帳號與更換房主 | 本機 Realtime Database 模擬器已驗證，Google OAuth 身分資料使用測試替身 |
+| 專案切換、帳號不符、用量權限撤銷、重複送出與額度錯誤 | 本機模擬 API 測試通過 |
+| 真實 OAuth 範圍、學校帳號政策、跨來源請求與免費生成 | 待房主以實際專案完成一次測試點評 |
+| 兩位房主的用量紀錄、其他帳號與公開金鑰被 Google 拒絕 | 待在獨立測試專案驗證，未據此開放真實教室資料 |
+
+- 由開發端使用兩個未連結帳單的測試專案及虛構答案，優先驗證靜態網站直接串接 Gemini Developer API。先試用現有 Google OAuth 用戶端，記錄必要的最小授權範圍、學校帳號限制及瀏覽器跨來源行為。不得把教師的雲端管理權限加入學員登入流程。
+- 確認目前專案、Firebase 房主 UID 與授權的 Google 帳號相符。以教師本人短效 OAuth 授權核對[額度專案權限](https://docs.cloud.google.com/docs/quotas/set-quota-project)。房主自行確認專案使用免費方案及模型有免費額度。只有房主在測試房間按「AI 點評」後，才指定該教師的額度專案，依題目設定呼叫 [`generateContent`](https://aistudio.google.com/api-reference/generate-content/generate-content)。以實際生成結果和專案用量紀錄核對歸屬。
+- 在 Google 端檢查誰具有使用該專案額度的權限，包含群組授權及其他可用憑證。[Firebase 網頁金鑰](https://firebase.google.com/docs/projects/api-keys)僅供 Firebase 使用。資料庫規則只保護資料庫，Gemini 直接呼叫另由 Google 驗證。不得在網站、房間邀請或資料庫放入可共用的 AI 憑證。
+
+| 驗收情境 | 必須觀察到的結果 |
+| --- | --- |
+| 王老師、李老師各自在自己的專案送出一次 | 各收到該題的點評，用量分別計入自己的專案 |
+| 李老師加入王老師的教室、記名學生、匿名訪客、未登入者 | 都不能代王老師生成。即使直接請求，也不能使用王老師的額度 |
+| 公開 Firebase 金鑰、錯誤專案、授權帳號與房主不同 | 無法使用房主的額度，錯誤狀態不傳送作答資料 |
+| 更換房主或撤銷授權 | 原帳號不能繼續使用該專案的點評額度，並須檢查 Google 端權限是否同步撤除 |
+
+**通過條件**　教師本人可成功生成，其他人無法動用該教師專案的額度。若純前端無法滿足條件，先列出失敗原因與可行替代方案再決定架構。未通過前不接入真實作答，不自動改用共用金鑰、付費服務或額外部署。
+
+#### 第二階段　工作台模型選擇與免費額度確認
+
+1. 沿用第一階段的固定選單，僅提供 Gemini 4 Hydrogen、Gemini 3.8 Flash、Gemini 3.5 Flash-Lite。選單和送出檢查共用同一份清單，不向 Gemini 查詢模型。更換專案或帳號時清除舊授權和選擇。
+2. 提供 [AI Studio 專案](https://aistudio.google.com/projects)、[模型定價](https://aistudio.google.com/docs/pricing)及[專案額度](https://aistudio.google.com/rate-limit)連結。工作台不查詢計費方案，也不推估剩餘次數。提示房主付費專案可能產生費用，教師可自行檢查方案及額度。若 Google 變更免費方案或下架模型，須手動更新清單並重新打包。
+3. 每次生成前重新核對房主身分與專案用量權限。模型無法使用或達到 [Gemini 用量限制](https://aistudio.google.com/docs/rate-limits)時提示房主，不自動重試或切換模型。
+
+**驗收**　授權、驗證專案與切換模型都不呼叫 Gemini。只允許選單內的模型送出，同一工作台會沿用上次使用的模型。模擬模型下架、額度耗盡及用量權限撤銷，確認不會自動重送或改用其他模型。
+
+#### 第三階段　整理同一題、同一輪的全班作答
+
+- 房間「查看」與活動結果分析「逐題分析」共用同一份點評資料。依專案、房主、房間、發布輪次、表單子題與本次收題版本識別，固定送出當下的內容。沿用 `reportQuestions` 的統計口徑，從該輪有效作答整理，避免受是否已公布正解影響。未收題、無有效作答或資料未載完時不送出。
+- 測驗和限時競答只提供題目、選項、正解及全班統計。沿用現有程式計算作答率、答對率及常見錯選，速度加權分數不作為理解程度的依據。投票及評分題整理分布，不推論對錯。表單逐題處理，簽到不送出。
+- 提問活動彙整全班回覆，允許教師填入參考答案與教學重點。只送必要欄位，排除姓名、學號、電子郵件、UID、連線資料及原始名單。教師可預覽與刪修自由文字，遵守[免費服務資料條款](https://aistudio.google.com/docs/terms)。學生文字只作為待分析資料。超出模型容量時提示調整，不默默截斷或自動分批。
+
+**驗收**　以 50 名可作答者、40 人作答、30 人答對為例，兩個入口都應顯示作答率 80%、答對率 75%、10 人未答。重新開放後若有 1 人補答且答對，再次收題時兩個入口都應列出 41 人作答、31 人答對，且不自動生成。檢查實際送出內容沒有身分欄位、其他輪次或其他子題。
+
+#### 第四階段　產生與編輯點評
+
+- 房間題目由 1 起連續編號，已發布題目依首次發布時間排序，待發布題目接在下方，保留備課順序。重新開放沿用原編號，另開新題會取得新編號。
+- 房間題目列、「查看」與「逐題分析」共用同一份點評。補充指示、模型選擇、用量預估與重新生成收在「查看 → AI 點評設定與紀錄」。
+- 草稿提供全班重點、常見誤解或觀點、建議追問。數據由工作台呈現，樣本不足時避免推論原因。教師可編輯、捨棄或明確要求重新生成。草稿只限房主存取，結果不改動正解、成績、排名或原始作答。
+- 防止連點和多分頁重複送出。逾時不自動重送。登出、切換專案或題目時，遲到的結果不得顯示在其他帳號或題目。重新開放後有補答時標記舊稿待更新，重新發布則另開新輪次。
+
+**課堂驗收**　同一題只需按一次，驗證 30 份全新作答在三項全選時送出 31 次請求。全班點評與分布可公開，一般公布結果時，個人評語只供本人與教師讀取。挑選回答展示時由教師決定是否附上所選評語。
+
+#### 第五階段　公布、收起與上線驗收
+
+- 房間上方的「顯示設定」集中管理在線人數、作答中統計、公布後的統計圖與進度、全班點評及個人評語。每題以「公布統計結果」和「結束公布」切換。投影幕在統計後顯示全班點評，過長時翻頁。手機先顯示全班統計、進度與全班點評，接著顯示本人作答、分數與個人評語。重新公布或連線不會重新呼叫 Gemini。
+- 用單元測試驗證統計、資料篩選與重複送出保護。用 Firebase 模擬器驗證房主、學員與訪客的草稿讀寫和公布權限。用真實測試專案複驗第一階段各項條件，包含額度耗盡、授權過期及錯誤回應。AI 服務失敗時，發題、作答、統計和手動講評仍可運作。
+- 依驗證結果同步設定指南與 README，確認建置通過。GitHub Actions 只負責測試、打包及部署靜態網站，無常駐程序。部署後用兩個教師專案分別核對權限及用量。
+
+**課堂操作**　題目卡只保留一個「AI 點評」入口，顯示同一份進度並可取消。先顯示已有成績，生成中即時更新分布。未評者不計入平均。可依題目選整數、每 0.5 分、小數一位或兩位。
+
+**課堂串接進度**　已接入題目列、「查看」和「逐題分析」的 Gemini 生成、編輯、隨結果公布。跨房間「AI 任務」可查最近進度與待審閱數，並回到原題。實作範圍及限制見[設計紀錄](QUESTION_AI_PLAN.md#gemini-串接與目前限制)。本機使用虛構資料和模擬 Google 服務驗證，真實房主與額度歸屬驗收仍待完成。上線前須更新 [Realtime Database 規則](database.rules.json)。
+
+**點評執行規則**　依題型分別啟用，全班點評和個人評量合併為同一個任務。先完成個人評分與評語，再用最新統計做全班點評。遇到 HTTP 503 可從原題繼續，跳過已完成的項目。同一專案跨房間、分頁與裝置一次只執行一項。派工前計算預估 token，任務內最多兩份獨立請求並行。教師可繼續出題，之後再公布原題結果。
+
+**個人點評**　採方案 C。每人各一份獨立請求，評分與個人評語一次取得，已有成績只補評語。重開頁面只恢復進度，未收到結果的請求由教師在原題確認後再送。
+
+**題目指示與給分**　勾選任一 AI 項目才顯示題目 Instructions。新題整合為 AI 評分，通過驗證就登記並保留手動改分。舊題若設定教師確認，沿用原規則。繪圖題須使用可讀圖模型，證據不足時交由教師判讀。
+
+**回答展示**　教師在目前題目或表單收題後，可依序選取 1 至 7 份回答，預覽後投影，另行決定是否同步至學員手機。選中的回答已有個人評語時預設勾選「顯示 AI 評語」。預設不署名，可選擇顯示學員名稱，匿名者使用顯示名稱。投影與手機可同步收起名稱。不附帳號、教師指示、評分依據或成績。教師可隨時停止同步或撤下展示。此功能可獨立於 AI 使用，操作及支援題型見 [使用說明](README.md#展示選定的學員回答)。
+
 ## 11. 待決事項
 
 | 待決項目 | 需要確認的問題 |
@@ -228,6 +310,6 @@ Drive 存取權杖保存在教師工作台的記憶體。離開工作台、重�
 | 教師初次設定 | 貼上 Firebase 公開設定後，還需要哪些連線檢查及錯誤提示？ |
 | 邀請與房間 Key | Key 的編碼格式、有效期、重入、輪替與房間結束後的失效行為如何設定？ |
 | 記名與保留 | 各模式是否收集姓名、郵件、學號？誰可以查閱？在 RTDB、Drive 封存及 Sheets 副本分別保留多久？ |
-| 圖片及結果公布 | 私有圖如何交付給訪客？圖片大小及保留方式為何？學生端與投影何時可看統計、答案及成績？ |
+| 圖片及結果公布 | 多題引用同一份 Drive 檔案時如何提示清理與撤銷分享的影響？學生端與投影何時可看統計、答案及成績？ |
 | Sheets 匯入與同步 | 活動模組需增加哪些欄位？哪些設定可匯入，以及多久同步一次？ |
-| 試行容量 | 典型班級人數、同時開房數與投影數是多少？超出免費額度時如何縮減流量或調整方案？ |
+| 試行容量 | 典型班級人數、同時開房數與投影數是多少？接近免費額度時，哪些非必要資料可以延後載入？ |

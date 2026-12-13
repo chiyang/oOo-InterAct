@@ -42,6 +42,7 @@
                 }
               </span>
             </button>
+            <a class="room-list-command" [routerLink]="['/analytics', room.id]" [attr.aria-label]="room.info.title + ' 活動結果分析'">活動分析</a>
             <button class="room-list-command" type="button" [disabled]="busy()" (click)="changeVisibility(room)"
               [attr.aria-label]="(showHidden() ? '恢復顯示 ' : '隱藏 ') + room.info.title">
               {{ showHidden() ? '恢復' : '隱藏' }}

@@ -2,23 +2,138 @@
   <span class="option-progress-copy">
     <span class="option-progress-label">
       <span>{{ label }}{{ scoreUnit ? ' ' + scoreUnit : '' }}</span>
-      @if (ratio) { <small>{{ ratio.count }} {{ scoreUnit ? '人' : '票' }} · {{ ratio.percent }}%</small> }
+      @if (ratio) { <small>{{ ratio.count }} {{ scoreUnit || projection() ? '人' : '票' }} · {{ ratio.percent }}%</small> }
     </span>
     @if (ratio) { <progress class="answer-progress-bar" [value]="ratio.percent" max="100" aria-hidden="true"></progress> }
   </span>
 </ng-template>
 
-@if (!displayEnded() && activity(); as current) {
+@let studentId = projection() ? undefined : participantId();
+<ng-template #questionNumber>
+  @if (projectionNumber(); as number) { <span class="question-number">{{ number }}.</span> }
+</ng-template>
+<ng-template #questionMedia let-q>
+  @if (q.image && !['hotspot','annotate','drawing'].includes(q.kind)) {
+    <ooo-drive-picture css="activity-image" [src]="q.image" alt="題目附圖" />
+  }
+  @if (q.material) { <p class="activity-prompt notice question-material"><strong>背景補充材料</strong><span>{{ q.material }}</span></p> }
+</ng-template>
+<ng-template #selectedWork let-display>
+  <ooo-answer-gallery [question]="display.question" [values]="display.values" [names]="display.names" [comments]="display.comments" [scores]="display.scores">
+    <ng-container [ngTemplateOutlet]="questionNumber" />
+  </ooo-answer-gallery>
+</ng-template>
+@if (studentId && !aiAnswer() && asking(); as ask) {
+  <ooo-ask-question [database]="database()" [room]="roomId()" [uid]="studentId!" [connected]="connected()"
+    [target]="ask.target" [prompt]="ask.prompt" />
+}
+@if (aiAnswer(); as answer) {
+  <section class="audience-activity" [class.projected-activity]="projection()" aria-label="AI 回答">
+    <div class="detail-heading">
+      <strong class="eyebrow">學員提問</strong>
+      @if (!projection() && activity() && !activity()?.closedAt) {
+        <button type="button" class="button secondary" (click)="returnToQuestion()">返回作答</button>
+      }
+    </div>
+    <h2 class="activity-prompt">{{ answer.prompt }}</h2>
+    <section class="ai-response" aria-live="polite">
+      @if (answer.text) {
+        <strong>AI 回答</strong>
+        <p>{{ answer.text }}</p>
+      } @else {
+        <strong role="status">AI 回答中…</strong>
+        <progress class="answer-progress-bar" aria-label="AI 回答中"></progress>
+      }
+    </section>
+  </section>
+} @else if (gallery(); as display) {
+  @if (!projection() && activity() && !activity()?.closedAt) {
+    <button type="button" class="button secondary" (click)="returnToQuestion()">返回作答</button>
+  }
+  <ng-container [ngTemplateOutlet]="selectedWork" [ngTemplateOutletContext]="{$implicit:display}" />
+} @else if (replay(); as review) {
+  <section class="audience-activity" [class.projected-activity]="projection()" aria-label="統計結果">
+    <div class="detail-heading"><strong>統計結果</strong>
+      @if (!projection() && activity() && !activity()?.closedAt) { <button type="button" class="button secondary" (click)="returnToQuestion()">返回作答</button> }
+    </div>
+    <h2 class="activity-prompt"><ng-container [ngTemplateOutlet]="questionNumber" />{{ review.item.question.prompt }}</h2>
+    <ng-container [ngTemplateOutlet]="questionMedia" [ngTemplateOutletContext]="{$implicit:review.item.question}" />
+    @if (review.result; as result) {
+      <ooo-published-feedback [display]="display()" [database]="database()" [active]="active()" [activity]="review.round"
+        [target]="{room:roomId(),round:review.info.round,question:review.info.question,closedAt:review.info.closedAt}"
+        [review]="review.info" [question]="review.item.question" [result]="result" [projection]="projection()"
+        [uid]="studentId" [saved]="replayAnswer()" [mark]="replayGrade()" />
+    } @else if (review.item.question.spec) {
+      <ooo-format-response [question]="review.item.question" [projected]="true" />
+    } @else {
+      @for (choice of reviewChoices(review.item.question); track choice[0]) { <p>{{ choice[1] }}</p> }
+    }
+  </section>
+}
+<div class="current-activity" [style.display]="aiAnswer() || replay() || gallery() ? 'none' : 'contents'">
+@if (visibleLeaderboard(); as board) {
+  <section class="speed-leaderboard" aria-labelledby="speed-leaderboard-title">
+    <div class="ranking-heading">
+      <h2 id="speed-leaderboard-title">{{ board.groupTitle ? board.groupTitle + ' · ' : '' }}{{ board.activityId && !board.groupFinal ? '競答累積排名' : '競答最終排名' }}</h2>
+      <p class="muted">已計入 {{ board.rounds }} 題競答</p>
+    </div>
+    @let display = ranking();
+    @if (board.ceremony) {
+      <ol class="quiz-podium" [class.compact]="display.rows.length > 5" [class.standalone]="!display.rows.length" aria-label="最終頒獎台">
+        @for (place of display.podium; track place.rank) {
+          <li [attr.data-rank]="place.rank">
+            @if (place.score !== undefined) {
+              <strong [title]="place.label">{{ place.label }}</strong>
+              <span class="podium-score">{{ place.score }} <small>分</small></span>
+              @if (place.streakLabel) { <small class="podium-streak">（{{ place.streakLabel }}）</small> }
+            }
+            <div class="podium-step">
+              <span><span class="sr-only">第 </span>{{ place.rank }}<span class="sr-only"> 名</span></span>
+            </div>
+          </li>
+        }
+      </ol>
+    }
+    @if (display.rows.length) {
+      <div class="report-table-wrap">
+        <table class="report-table">
+          <thead><tr><th scope="col">名次</th><th scope="col">顯示名稱</th><th scope="col">總分</th></tr></thead>
+          <tbody>
+            @for (entry of display.rows; track $index) {
+              <tr><td>{{ entry.rank }} @if (entry.change) { <small>{{ entry.change > 0 ? '↑' : '↓' }}{{ entry.change > 0 ? entry.change : -entry.change }}</small> }</td><th scope="row">{{ entry.label }}</th><td>{{ entry.score }} @if (entry.streak && entry.streak > 1) { <small>（連對 {{ entry.streak }} 題）</small> }</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else if (!board.ceremony) {
+      <p class="muted">目前沒有競答回覆。</p>
+    }
+  </section>
+} @else if (!displayEnded() && activity()) {
+  @let current = activity()!;
   <section class="audience-activity" [class.projected-activity]="projection()" aria-label="目前活動">
     <div class="detail-heading">
-      <p class="eyebrow">{{ current.question ? labels[current.question.kind] : '課堂表單 · ' + questions().length + ' 題' }}</p>
-      @if (acceptsReply() && remaining() !== null) {
-        <span class="status-pill live"><span></span>剩餘 {{ remaining() }} 秒</span>
+      @if (multiQuiz(); as multi) {
+        <p class="eyebrow multi-quiz-heading"><span>{{ multi.label }}</span><span>{{ multi.timing }}</span></p>
+      } @else {
+        <p class="eyebrow">{{ current.speedScoring ? '限時競答 · ' + quizModes[current.quizSettings?.mode ?? 'classic'].label : current.question ? labels[current.question.kind] : '課堂表單 · ' + questions().length + ' 題' }}</p>
+      }
+      @if (clock(); as timer) {
+        <span class="answer-timer" [class.urgent]="timer.seconds <= 5 && !timer.next">
+          {{ timer.next ? '下一題' : '剩餘' }}
+          @for (seconds of [timer.seconds]; track seconds) { <strong>{{ seconds }}</strong> } 秒
+        </span>
       } @else if (!acceptsReply()) {
         <span class="status-pill"><span></span>作答已截止</span>
       }
     </div>
-    <h2 class="activity-prompt" aria-live="polite">{{ current.form?.title ?? current.question?.prompt }}</h2>
+    @if (clock(); as timer) {
+      <div class="time-track" [class.urgent]="timer.seconds <= 5 && !timer.next" aria-hidden="true">
+        <div [style.transform]="'scaleX(' + timer.fraction + ')'"></div>
+      </div>
+    }
+    @if (current.quizGroup; as group) { <p class="muted">{{ group.title }} · 第 {{ group.number }} / {{ group.total }} 題</p> }
+    <h2 class="activity-prompt" aria-live="polite"><ng-container [ngTemplateOutlet]="questionNumber" />{{ current.form?.title ?? current.question?.prompt }}</h2>
     @if (progress(); as currentProgress) {
       <div class="answer-progress">
         <p class="option-progress-label" role="status">
@@ -34,72 +149,152 @@
         @let scoreUnit = item.question.kind === 'rating' ? ratingUnit(item.question) : undefined;
         @let stars = scoreUnit === '星';
         @let saved = savedAnswer(item.id);
-        <section class="audience-question">
+        <section class="audience-question" [attr.data-form-question]="current.form ? item.id : null"
+          (focusin)="focusQuestion(item.id)" (focusout)="stopTiming()">
           @if (current.form) {
             <h3 class="activity-prompt">{{ index + 1 }}. {{ item.question.prompt }}</h3>
           }
-          @if (item.question.image; as image) {
-            <img class="activity-image" [src]="image" alt="題目附圖">
-          }
-          @if (canAnswer() && canChange(item.id, item.question.kind)) {
-            @if (item.options.length) {
-              <fieldset [disabled]="readOnly()" [class.rating-scale]="!!scoreUnit"
-                [attr.aria-label]="'第 ' + (index + 1) + ' 題的' + (scoreUnit ? '評分' : '選項')">
-                @for (option of item.options; track option[0]) {
-                  <label class="response-choice" [class.rating-choice]="!!scoreUnit" [class.star-choice]="stars">
-                    <input type="radio" [name]="item.id" [attr.name]="item.id" [value]="option[0]"
-                      [attr.aria-label]="stars ? option[1] + ' 星' : null"
-                      [ngModel]="answers()[item.id]" (ngModelChange)="chooseAnswer(item.id, $event)">
-                    @if (stars) {
-                      @let selected = answers()[item.id];
-                      @let filled = selected && option[0] <= selected;
-                      <span class="rating-star" [class.filled]="filled" aria-hidden="true">{{ filled ? '★' : '☆' }}</span>
+          <ng-container [ngTemplateOutlet]="questionMedia" [ngTemplateOutletContext]="{$implicit:item.question}" />
+          @if (resultFor(item.id); as result) {
+            @if (!replay() && id(); as round) {
+              <ooo-published-feedback [display]="display()" [database]="database()" [active]="active()" [activity]="current"
+                [target]="{room:roomId(),round:round,question:item.id,closedAt:current.closedAt!}"
+                [question]="item.question" [result]="result" [projection]="projection()" [first]="index===0"
+                [uid]="studentId" [saved]="saved" [mark]="grades()[item.id]" />
+            }
+          } @else {
+            @if (canAnswer() && canChange(item.id, item.question.kind)) {
+              @if (item.question.spec) {
+                <fieldset [disabled]="readOnly()">
+                  <ooo-format-response [live]="live()[item.id]" [question]="item.question" [value]="answers()[item.id] || ''" (changed)="chooseAnswer(item.id,$event)" />
+                </fieldset>
+              } @else if (current.speedScoring) {
+                <p class="muted">點選即送出，每題限答一次。</p>
+                <div class="speed-choices" role="group" aria-label="競答選項">
+                  @for (option of item.options; track option[0]) {
+                    @let color = optionColor(item.question, option[0]);
+                    <button type="button" class="button secondary" [style.--choice]="color" [style.--contrast]="contrastingInk(color)"
+                      [disabled]="readOnly()" (click)="submit(option[0])">
+                      @if (item.question.optionImages?.[option[0]]; as img) { <ooo-drive-picture css="choice-image" [src]="img" alt="" [width]="800" /> }
+                      {{ option[1] }}
+                    </button>
+                  }
+                </div>
+              } @else if (item.options.length) {
+                <fieldset [disabled]="readOnly()" [class.rating-scale]="!!scoreUnit"
+                  [attr.aria-label]="'第 ' + (index + 1) + ' 題的' + (scoreUnit ? '評分' : '選項')">
+                  @for (option of item.options; track option[0]) {
+                    <label class="response-choice" [style.--choice]="optionColor(item.question, option[0])" [class.rating-choice]="!!scoreUnit" [class.star-choice]="stars">
+                      <input type="radio" [name]="item.id" [attr.name]="item.id" [value]="option[0]"
+                        [attr.aria-label]="stars ? option[1] + ' 星' : null"
+                        [ngModel]="answers()[item.id]" (ngModelChange)="chooseAnswer(item.id, $event)">
+                      @if (item.question.optionImages?.[option[0]]; as img) { <ooo-drive-picture css="choice-image" [src]="img" alt="" [width]="800" /> }
+                      @if (stars) {
+                        @let selected = answers()[item.id];
+                        @let filled = selected && option[0] <= selected;
+                        <span class="rating-star" [class.filled]="filled" aria-hidden="true">{{ filled ? '★' : '☆' }}</span>
+                      } @else {
+                        <ng-container [ngTemplateOutlet]="optionContent"
+                          [ngTemplateOutletContext]="{label: option[1], ratio: ratios?.[option[0]], scoreUnit}" />
+                      }
+                    </label>
+                  }
+                </fieldset>
+              } @else if (item.question.kind === 'qa') {
+                <label class="activity-block-label">你的問題
+                  <textarea [name]="item.id" [disabled]="readOnly()" [ngModel]="answers()[item.id]"
+                    (ngModelChange)="chooseAnswer(item.id, $event)" rows="2" maxlength="1000"></textarea>
+                </label>
+              } @else if (current.form) {
+                <label class="activity-check">
+                  <input type="checkbox" [name]="item.id" [disabled]="readOnly()" [ngModel]="answers()[item.id] === 'present'"
+                    (ngModelChange)="chooseAnswer(item.id, $event ? 'present' : '')">簽到
+                </label>
+              }
+              @if (!current.speedScoring) {
+                @if (hasOptionSpace(item.question)) {
+                  <div class="shared-option">
+                    <input #newChoice type="text" maxlength="180" placeholder="讓全班選的新選項" aria-label="新選項" [disabled]="readOnly()"
+                      (keydown.enter)="$event.preventDefault(); addOption(item.id, newChoice)">
+                    <button type="button" class="button secondary" [disabled]="readOnly()" (click)="addOption(item.id, newChoice)">新增選項</button>
+                  </div>
+                }
+                @if (needsOtherText(item.question, answers()[item.id])) {
+                  <label class="activity-block-label">其他（必填）
+                    <input #other maxlength="300" [disabled]="readOnly()" [value]="extras()[item.id]?.other || ''"
+                      (input)="extra(item.id,'other',other.value)">
+                  </label>
+                }
+                @if (item.question.reason) {
+                  <label class="activity-block-label">回答理由（{{ item.question.reason === 'required' ? '必填' : '選填' }}）
+                    <textarea #reason rows="2" maxlength="1000" [disabled]="readOnly()" [value]="extras()[item.id]?.reason || ''"
+                      (input)="extra(item.id,'reason',reason.value)"></textarea>
+                  </label>
+                }
+                @if (item.question.confidence; as maximum) {
+                  <label class="activity-block-label">信心程度
+                    @if (maximum === 5) {
+                      <select #level [disabled]="readOnly()" [value]="extras()[item.id]?.confidence || ''"
+                        (change)="extra(item.id,'confidence',level.value ? +level.value : undefined)">
+                        <option value="">請選擇</option>
+                        @for (label of ['完全沒有信心','不太有信心','普通','有信心','非常有信心']; track label) {
+                          <option [value]="$index+1">{{ $index+1 }} · {{ label }}</option>
+                        }
+                      </select>
                     } @else {
-                      <ng-container [ngTemplateOutlet]="optionContent"
-                        [ngTemplateOutletContext]="{label: option[1], ratio: ratios?.[option[0]], scoreUnit}" />
+                      {{ extras()[item.id]?.confidence ?? '請拖曳' }}%
+                      <input #percent type="range" min="0" max="100" [disabled]="readOnly()" [value]="extras()[item.id]?.confidence ?? 50"
+                        (input)="extra(item.id,'confidence',+percent.value)" (click)="extra(item.id,'confidence',+percent.value)">
                     }
                   </label>
                 }
-              </fieldset>
-            } @else if (item.question.kind === 'qa') {
-              <label class="activity-block-label">回覆
-                <textarea [name]="item.id" [disabled]="readOnly()" [ngModel]="answers()[item.id]"
-                  (ngModelChange)="chooseAnswer(item.id, $event)" rows="2" maxlength="1000"></textarea>
-              </label>
-            } @else if (current.form) {
-              <label class="activity-check">
-                <input type="checkbox" [name]="item.id" [disabled]="readOnly()" [ngModel]="answers()[item.id] === 'present'"
-                  (ngModelChange)="chooseAnswer(item.id, $event ? 'present' : '')">簽到
-              </label>
+              }
+            } @else if (projection() && item.question.spec) {
+              <ooo-format-response [live]="live()[item.id]" [question]="item.question" [projected]="true" />
+            } @else if (item.question.spec && saved) {
+              @if (item.question.kind === 'drawing' && answerText(item.question,saved.value) === '繪圖作品') {
+                <ooo-drawing-preview [fields]="decodeFields(saved.value)" [background]="item.question.image" alt="你的繪圖" />
+              }
+              @if (item.question.kind === 'annotate' || item.question.kind === 'hotspot') {
+                <ooo-format-response [question]="item.question" [projected]="true" [value]="saved.value" />
+              }
+              @if (live()[item.id]) { <ooo-format-response [question]="item.question" [projected]="true" [live]="live()[item.id]" /> }
+              <p class="activity-prompt">你的回答　{{ answerText(item.question,saved.value) }}</p>
+            } @else if (scoreUnit && saved) {
+              <p class="muted">你的評分 {{ item.question.options?.[saved.value] }} / {{ ratingMaximum(item.question) }} {{ scoreUnit }}</p>
+            } @else if (canAnswer() && saved) {
+              <p class="muted">已作答，原回覆保留</p>
             }
-          } @else if (scoreUnit && saved) {
-            <p class="muted">你的評分 {{ item.question.options?.[saved.value] }} / {{ ratingMaximum(item.question) }} {{ scoreUnit }}</p>
-          } @else if (canAnswer() && saved) {
-            <p class="muted">已作答，原回覆保留</p>
-          } @else if (projection() && !ratios && !resultFor(item.id) && item.options.length) {
-            @if (scoreUnit) {
-              <p class="muted">評分量表 1–{{ ratingMaximum(item.question) }} {{ scoreUnit }}</p>
-            } @else {
-              <ul class="activity-counts">
-                @for (option of item.options; track option[0]) { <li>{{ option[1] }}</li> }
+            @if (item.options.length && (projection() || (ratios && (stars || !canAnswer() || !canChange(item.id, item.question.kind))))) {
+              <ul class="live-option-list" [class.rating-scale]="!!scoreUnit" [class.speed-choices]="current.speedScoring"
+                [class.many-options]="item.options.length > 4" [attr.aria-label]="scoreUnit ? '評分選項' : '作答選項'">
+                @for (option of item.options; track option[0]) {
+                  @let color = optionColor(item.question, option[0]);
+                  <li class="response-choice" [style.--choice]="color" [style.--contrast]="contrastingInk(color)">
+                    @if (item.question.optionImages?.[option[0]]; as img) { <ooo-drive-picture css="choice-image" [src]="img" alt="" [width]="800" /> }
+                    @if (projection() && !scoreUnit) { <b class="option-letter">{{ option[0].toUpperCase() }}</b> }
+                    <ng-container [ngTemplateOutlet]="optionContent"
+                      [ngTemplateOutletContext]="{label: projection() && !scoreUnit ? item.question.options?.[option[0]] : option[1],
+                        ratio: ratios?.[option[0]], scoreUnit: stars && projection() ? '★' : scoreUnit}" />
+                  </li>
+                }
               </ul>
             }
-          }
-          @if (ratios && (stars || !canAnswer() || !canChange(item.id, item.question.kind))) {
-            <ul class="live-option-list" [class.rating-scale]="!!scoreUnit" [attr.aria-label]="scoreUnit ? '即時評分分布' : '即時答案比例'">
-              @for (option of item.options; track option[0]) {
-                <li><ng-container [ngTemplateOutlet]="optionContent"
-                  [ngTemplateOutletContext]="{label: option[1], ratio: ratios[option[0]], scoreUnit}" /></li>
-              }
-            </ul>
-          }
-          @if (resultFor(item.id); as result) {
-            <class-pulse-activity-results [question]="item.question" [result]="result" />
-            @if (scoreFor(item.id, result) !== null) { <p>本題得分 <strong>{{ scoreFor(item.id, result) }} / {{ result.points }}</strong></p> }
+            @if (saved && !canAnswer() && (saved.other || saved.reason || saved.confidence !== undefined)) {
+              <p class="muted">{{ replyDetails(item.question,saved) }}</p>
+            }
+            @if (saved && grades()[item.id]?.receivedAt === saved.receivedAt) {
+              <p>{{ gradeLabel(grades()[item.id]) }}　{{ grades()[item.id].score }}</p>
+            }
           }
         </section>
       }
-      @if (canAnswer()) {
+      @if (canAnswer() && multiQuiz()) {
+        <div class="actions">
+          <button class="button primary" type="submit" [disabled]="readOnly() || !canSendMulti()">送出答案</button>
+          <small class="muted">送出後不能修改</small>
+        </div>
+      } @else if (canAnswer() && !current.speedScoring) {
         <div class="actions">
           <button class="button primary" type="submit" [disabled]="readOnly() || ((!!current.form || editing()) && !filled())">
             {{ editing() ? (canSupplement() ? '儲存補答' : '儲存修改') : current.form ? '送出整份表單' : current.question.kind === 'checkin' ? '簽到' : '送出回覆' }}
@@ -111,7 +306,7 @@
     </form>
     @if (saving() === id()) {
       <p class="muted" role="status">正在送出…</p>
-    } @else if (reply() && !canAnswer()) {
+    } @else if (reply() && !canAnswer() && !current.result && !current.formResult) {
       <div class="notice success activity-receipt">
         <p role="status">{{ current.form ? '已送出表單' : current.question.kind === 'checkin' ? '已簽到' : '已送出回覆' }}</p>
         @if (canEdit()) {
@@ -127,3 +322,4 @@
 } @else if (error()) {
   <p class="notice error" role="alert">{{ error() }}</p>
 }
+</div>

@@ -1,82 +1,423 @@
-<form class="activity-editor" (ngSubmit)="submit()">
+<ooo-image-picker #picker (picked)="useImage($event)" />
+<form class="activity-editor" [class.read-only]="readOnly()" (ngSubmit)="submit()">
   <fieldset [disabled]="busy()">
-    <legend>{{ question() ? '編輯題目' : '新增題目' }}</legend>
-    <div class="activity-fields">
-      <label>活動類型
-        <select name="kind" [(ngModel)]="kind">
-          @for (type of kinds; track type) { <option [value]="type">{{ labels[type] }}</option> }
-        </select>
-      </label>
-      <label>作答秒數（0 為不限時）
-        <input type="number" name="seconds" [(ngModel)]="seconds" min="0" max="3600" step="1" required>
-      </label>
-    </div>
-    <label>題目
-      <textarea name="prompt" [(ngModel)]="prompt" rows="2" maxlength="1000" required></textarea>
-    </label>
-    @if (kind === 'rating') {
-      <div class="activity-fields">
-        <label>評分樣式
-          <select name="ratingDisplay" [(ngModel)]="ratingDisplay">
-            <option value="numbers">數字</option>
-            <option value="stars">星星</option>
-          </select>
-        </label>
-        <label>評分量表
-          <select name="maximumRating" [(ngModel)]="maximumRating">
-            @for (maximum of ratingScales; track maximum) {
-              <option [ngValue]="maximum">1–{{ maximum }} {{ ratingDisplay === 'stars' ? '星' : '分' }}</option>
+    @if (!inRoom()) { <legend>{{ question() ? '編輯題目' : '新增題目' }}</legend> }
+    <section class="question-section" aria-label="題目內容">
+      <div class="activity-fields question-basics">
+        <label>活動類型
+          <select name="kind" [ngModel]="kind" (ngModelChange)="changeKind($event)" [disabled]="readOnly()">
+            @for (group of availableGroups(); track group.name) {
+              <optgroup [label]="group.name">
+                @for (type of group.kinds; track type) {
+                  <option [value]="type">{{ labels[type] }}</option>
+                }
+              </optgroup>
             }
           </select>
         </label>
+        @if (!quizOnly() && (kind === 'single' || formats(kind) || kind === 'qa')) {
+          <label>評分方式
+            <select name="mode" [ngModel]="mode" (ngModelChange)="changeScoring($event)" [disabled]="readOnly()">
+              <option value="none">不計分</option>
+              @if (kind === 'single' || autoKinds.includes(kind)) { <option value="auto">自動評分</option> }
+              @if (kind !== 'single') { <option value="manual">教師評分</option> }
+              @if (supportsAIScore) { <option value="ai">AI 評分</option> }
+            </select>
+          </label>
+        }
+        <label>{{ quizOnly() ? '作答秒數（0 為沿用本組時限）' : '作答秒數（0 為不限時）' }}
+          <input type="number" name="seconds" [(ngModel)]="seconds" min="0" max="3600" step="1" required [readOnly]="readOnly()">
+        </label>
       </div>
-    }
-    @if (kind === 'poll' || kind === 'quiz') {
-      <div class="activity-options">
-        @for (option of options; track $index; let index = $index) {
-          <div class="activity-option-editor">
-            <label>選項 {{ optionKeys[index].toUpperCase() }}
-              <input [name]="'option-' + index" [(ngModel)]="options[index]" maxlength="180" required>
+      <label>題目
+        <textarea name="prompt" [(ngModel)]="prompt" rows="2" maxlength="1000" required [readOnly]="readOnly()"></textarea>
+      </label>
+      <details class="activity-image-controls format-details" [open]="!!image() || kind === 'annotate' || kind === 'hotspot'">
+        <summary>題目圖片{{ kind === 'annotate' || kind === 'hotspot' ? '' : '（選填）' }}</summary>
+        @if (image(); as preview) {
+          <ooo-drive-picture css="activity-image" [src]="preview" alt="題目圖片預覽" />
+          @if (!legacyImage(preview)) { <a [href]="preview" target="_blank" rel="noopener noreferrer">在 Drive 開啟原圖</a> }
+          @if (!readOnly()) { <button type="button" class="button subtle" (click)="useImage({url:''})">移除圖片</button> }
+        } @else if (readOnly()) { <p class="muted">未加入圖片</p> }
+        @if (!readOnly()) {
+          <div class="actions">
+            <button type="button" class="button secondary" (click)="picker.open(image())">{{ imageAction(image()) }}</button>
+            <small class="muted">Google Drive 連結或上傳圖片（50 MB 以下）</small>
+          </div>
+        }
+      </details>
+      @if (kind!=='checkin') {
+        <details class="format-details question-material-editor" [open]="!!question()?.material">
+          <summary>背景補充材料（學員可見）</summary>
+          @if (!readOnly() && otherMaterials().length) {
+            <label>從其他題目複製
+              <select #materialPick (change)="copyMaterial(materialPick)">
+                <option value="">請選擇</option>
+                @for (text of otherMaterials(); track text) { <option [value]="text">{{ text.slice(0,50) }}</option> }
+              </select>
             </label>
-            @if (options.length > 2) {
-              <button type="button" class="button subtle" (click)="removeOption(index)" [attr.aria-label]="'移除選項 ' + optionKeys[index].toUpperCase()">移除</button>
+          }
+          <textarea name="material" aria-label="背景補充材料" [(ngModel)]="material" rows="4" maxlength="8000"
+            [placeholder]="readOnly() ? '未填寫' : '例如名詞解釋、案例背景、閱讀文章或程式碼'" [readOnly]="readOnly()"></textarea>
+        </details>
+      }
+    </section>
+    <section class="question-section" aria-label="作答設定">
+      @if (listKinds.includes(kind)) {
+        <label>{{ tableKinds.includes(kind) ? '列項目' : kind === 'picture' ? '圖片名稱' : '項目' }}（每行一項）
+          <textarea name="items" [(ngModel)]="items" rows="4" required [readOnly]="readOnly()"></textarea>
+        </label>
+      }
+      @if (tableKinds.includes(kind)) {
+        <label>{{ kind === 'classify' ? '類別' : '對應選項' }}（每行一項）
+          <textarea name="columns" [(ngModel)]="columns" rows="3" required [readOnly]="readOnly()"></textarea>
+        </label>
+      }
+      @if (kind === 'picture') {
+        @for (item of lines(items); track $index; let i = $index) {
+          <div class="actions">
+            <strong>{{ i+1 }}. {{ item }}</strong>
+            @if (!readOnly()) {
+              <button type="button" class="button secondary" (click)="picker.open(pictureUrls[i],i)">{{ imageAction(pictureUrls[i]) }}</button>
+            }
+            @if (pictureUrls[i]) {
+              <ooo-drive-picture css="format-thumb" [src]="pictureUrls[i]" [alt]="item" [width]="800" />
+              @if (!readOnly()) { <button type="button" class="button subtle" (click)="pictureUrls[i]=''">移除圖片</button> }
             }
           </div>
         }
-        @if (options.length < optionKeys.length) {
-          <button type="button" class="button secondary" (click)="options.push('')">新增選項</button>
+      }
+      @if (kind === 'annotate') {
+        <label>候選標籤（每行一項，留白讓學員自行填寫）
+          <textarea name="tags" [(ngModel)]="columns" rows="3" [readOnly]="readOnly()"></textarea>
+        </label>
+      }
+      @if (kind === 'matrix' || kind === 'picture') {
+        <label class="activity-check"><input type="checkbox" name="multiple" [(ngModel)]="spec.multiple" [disabled]="readOnly()">允許複選</label>
+      }
+      @if (kind === 'matrix') {
+        <label class="activity-check"><input type="checkbox" name="optionalRows" [(ngModel)]="spec.optionalRows" [disabled]="readOnly()">允許略過部分列</label>
+      }
+      @if (kind === 'matching') {
+        <label class="activity-check"><input type="checkbox" name="reuse" [(ngModel)]="spec.reuse" [disabled]="readOnly()">同一選項可配對多次</label>
+      }
+      @if (kind === 'multi' || (kind === 'picture' && spec.multiple)) {
+        <div class="activity-fields">
+          <label>最少選幾項<input type="number" name="min" [(ngModel)]="spec.min" min="1" placeholder="1" [readOnly]="readOnly()"></label>
+          <label>最多選幾項<input type="number" name="max" [(ngModel)]="spec.max" min="1" placeholder="不限" [readOnly]="readOnly()"></label>
+        </div>
+      }
+      @if (kind === 'allocation' || kind === 'cloud' || kind === 'hotspot') {
+        <label>{{ kind === 'allocation' ? '可分配點數' : kind === 'cloud' ? '每人最多詞數' : '最多點選次數' }}
+          <input name="limit" type="number" min="1" [(ngModel)]="spec.limit" [placeholder]="kind === 'allocation' ? '100' : kind === 'cloud' ? '3' : '1'" [readOnly]="readOnly()">
+        </label>
+      }
+      @if (kind === 'cloud') {
+        <label class="activity-check"><input type="checkbox" name="duplicates" [(ngModel)]="spec.duplicates" [disabled]="readOnly()">允許重複詞彙</label>
+      }
+      @if (kind === 'numeric') {
+        <div class="activity-fields">
+          <label>單位<input name="unit" maxlength="40" [(ngModel)]="spec.unit" [readOnly]="readOnly()"></label>
+          <label>可接受誤差 ±<input name="tolerance" type="number" min="0" step="any" [(ngModel)]="spec.tolerance" placeholder="0" [readOnly]="readOnly()"></label>
+          @if (mode === 'auto') {
+            <label>可得一半分數的誤差 ±（選填）<input name="halfTolerance" type="number" min="0" step="any" [(ngModel)]="spec.halfTolerance" placeholder="超出滿分誤差時適用" [readOnly]="readOnly()"></label>
+          }
+          <label>誤差類型<select name="relative" [(ngModel)]="spec.relative" [disabled]="readOnly()">
+            <option [ngValue]="undefined">絕對值</option><option [ngValue]="true">百分比</option>
+          </select></label>
+        </div>
+      }
+      @if (kind === 'code') {
+        <label>程式語言<select name="language" [ngModel]="spec.language || 'Python'" (ngModelChange)="spec.language = $event" [disabled]="readOnly()">
+          @for (language of ['Python','R','SQL','JavaScript','C','C++','純文字']; track language) { <option>{{ language }}</option> }
+        </select></label>
+        <label>起始程式碼（可用 ___ 標示待補內容）<textarea class="source-code" name="starter" rows="5" [(ngModel)]="spec.starter" maxlength="8000" [readOnly]="readOnly()"></textarea></label>
+      }
+      @if (kind === 'fill') {
+        <p class="muted">請在題幹以 ___ 標示每一格。</p>
+        <label>數值空格編號（其餘為文字）<input name="numbers" [(ngModel)]="spec.numericBlanks" placeholder="例如 1,3" [readOnly]="readOnly()"></label>
+        @if (mode === 'auto') {
+          <label>逐格配分（選填，合計須等於本題配分）<input name="weights" [(ngModel)]="weights" placeholder="例如 3,7" [readOnly]="readOnly()"></label>
         }
-      </div>
-    }
-    @if (kind === 'quiz') {
-      <div class="activity-fields">
-        <label>標準答案
-          <select name="correct" [(ngModel)]="correct" required>
-            <option value="">請選擇</option>
-            @for (option of options; track $index) {
-              <option [value]="optionKeys[$index]">{{ optionKeys[$index].toUpperCase() }} {{ option }}</option>
+      }
+      @if (kind === 'binary') { <p>1. 正確　2. 錯誤</p> }
+      @if (['single','multi','picture','order'].includes(kind)) {
+        <label class="activity-check"><input name="shuffle" type="checkbox" [(ngModel)]="spec.shuffle" [disabled]="readOnly()">學員端隨機排列（保留原編號）</label>
+      }
+      @if (kind === 'rating') {
+        <div class="activity-fields">
+          <label>評分樣式
+            <select name="ratingDisplay" [(ngModel)]="ratingDisplay" [disabled]="readOnly()">
+              <option value="numbers">數字</option>
+              <option value="stars">星星</option>
+            </select>
+          </label>
+          <label>評分量表
+            <select name="maximumRating" [(ngModel)]="maximumRating" [disabled]="readOnly()">
+              @for (maximum of ratingScales; track maximum) {
+                <option [ngValue]="maximum">1–{{ maximum }} {{ ratingDisplay === 'stars' ? '星' : '分' }}</option>
+              }
+            </select>
+          </label>
+        </div>
+      }
+      @if (kind === 'single') {
+        <div class="activity-options">
+          @for (option of options; track $index; let index = $index) {
+            <div class="activity-option-editor">
+              <label>選項 {{ optionKeys[index].toUpperCase() }}
+                <input [name]="'option-' + index" [(ngModel)]="options[index]" maxlength="180" required [readOnly]="readOnly()">
+              </label>
+              @if (!readOnly() && options.length > 2) {
+                <button type="button" class="button subtle" (click)="removeOption(index)" [attr.aria-label]="'移除選項 ' + optionKeys[index].toUpperCase()">移除</button>
+              }
+            </div>
+          }
+          <details [open]="!!question()?.optionImages">
+            <summary>選項圖片（選填）</summary>
+            @if (readOnly() && !question()?.optionImages) { <p class="muted">未加入圖片</p> }
+            @for (option of options; track $index; let i = $index) {
+              @if (!readOnly()) {
+                <button type="button" class="button secondary" (click)="picker.open(pictureUrls[i],i)">{{ optionKeys[i].toUpperCase() }} · {{ imageAction(pictureUrls[i]) }}</button>
+              }
+              @if (pictureUrls[i]) {
+                @if (readOnly()) { <strong>{{ optionKeys[i].toUpperCase() }}. {{ option }}</strong> }
+                <ooo-drive-picture css="format-thumb" [src]="pictureUrls[i]" [alt]="option" [width]="800" />
+                @if (!readOnly()) { <button type="button" class="button subtle" (click)="pictureUrls[i]=''">移除圖片</button> }
+              }
+            }
+          </details>
+          @if (!readOnly() && options.length < optionKeys.length) {
+            <button type="button" class="button secondary" (click)="options.push('')">新增選項</button>
+          }
+        </div>
+      }
+      @if (!quizOnly() && ['single', 'multi'].includes(kind)) {
+        @if (mode !== 'auto') {
+          @let full = kind === 'multi' ? lines(items).length >= 20 : options.length >= optionKeys.length;
+          <label class="activity-check">
+            <input type="checkbox" name="allowNewOptions" [(ngModel)]="allowNewOptions" [disabled]="readOnly() || (full && !allowNewOptions)">
+            允許學員新增選項
+          </label>
+          @if (full) { <small>選項已滿。</small> }
+          @else if (allowNewOptions) { <small>新增後全班都能選，最多 {{ kind === 'multi' ? 20 : optionKeys.length }} 項。</small> }
+        }
+        <label>「其他」自填選項
+          <select name="otherOption" [(ngModel)]="otherOption" [disabled]="readOnly()">
+            <option value="">不使用</option>
+            @for (text of kind === 'multi' ? lines(items) : options; track $index) {
+              @let id = kind === 'multi' ? '' + ($index + 1) : optionKeys[$index];
+              <option [value]="id">{{ id.toUpperCase() }}. {{ text }}</option>
             }
           </select>
+          @if (otherOption) { <small>學員選到這一項時須補充文字。公開結果只統計票數。</small> }
         </label>
-        <label>配分
-          <input type="number" name="points" [(ngModel)]="points" min="1" max="100" step="1" required>
+      }
+      @if (['single','rating','binary','multi','scale','picture','allocation'].includes(kind)) {
+        <div class="color-settings">
+          <label>選項與圖表配色
+            <select name="colorMode" [(ngModel)]="colorMode" [disabled]="readOnly()">
+              <option value="auto">自動配色</option>
+              <option value="manual">手動指定</option>
+              <option value="theme">主題單色</option>
+            </select>
+          </label>
+          @if (colorMode !== 'theme') {
+            <div class="color-swatches">
+              @for (key of colorKeys; track key; let i = $index) {
+                @let label = kind === 'rating' || formats(kind) ? i + 1 : key.toUpperCase();
+                @if (colorMode === 'manual') {
+                  <label>{{ label }}
+                    <input type="color" [attr.aria-label]="'選項 ' + label + ' 顏色'" [name]="'color-' + key"
+                      [ngModel]="colors[key] ?? automaticColor(key)" (ngModelChange)="colors[key] = $event" [disabled]="readOnly()">
+                  </label>
+                } @else {
+                  <span><i [style.background-color]="automaticColor(key)"></i>{{ label }}</span>
+                }
+              }
+            </div>
+          }
+        </div>
+      }
+      @if (!quizOnly() && kind !== 'checkin') {
+        <details class="format-details">
+          <summary>回答理由與信心程度</summary>
+          <div class="activity-fields">
+            <label>回答理由<select name="reason" [(ngModel)]="reason" [disabled]="readOnly()"><option [ngValue]="undefined">關閉</option><option value="optional">選填</option><option value="required">必填</option></select></label>
+            <label>信心程度<select name="confidence" [(ngModel)]="confidence" [disabled]="readOnly()"><option [ngValue]="undefined">關閉</option><option [ngValue]="5">五級</option><option [ngValue]="100">百分比</option></select></label>
+          </div>
+        </details>
+      }
+    </section>
+    <section class="question-section" aria-label="答案與評分">
+      @if (kind!=='checkin') {
+        @if (useCustom) {
+          <label>{{ answerLabel }}
+            <textarea name="reference" rows="2" maxlength="4000" [(ngModel)]="custom" [readOnly]="readOnly()"></textarea>
+          </label>
+          @if (!readOnly()) {
+            <button type="button" class="button subtle" (click)="custom=undefined">{{ kind==='hotspot' ? '改用圖片標記' : '改用選項' }}</button>
+          }
+        } @else if (kind==='single' || kind==='binary') {
+          <label>{{ answerLabel }}
+            <select name="correct" [ngModel]="key" (ngModelChange)="chooseAnswer($event)" [required]="mode==='auto'" [disabled]="readOnly()">
+              <option value="">{{ mode==='auto' ? '請選擇' : '不設定' }}</option>
+              @for (choice of choices; track choice.id) { <option [value]="choice.id">{{ choice.label }}</option> }
+              @if (mode!=='auto') { <option value="custom">自行填寫</option> }
+            </select>
+          </label>
+        } @else if (kind!=='hotspot') {
+          <label>{{ answerLabel }}
+            @if (autoKinds.includes(kind)) {
+              <small class="muted">
+                @if (tableKinds.includes(kind)) { 每列一行，填對應選項編號，複選用半形逗號分隔 }
+                @else if (kind==='short') { 同義答案用 | 隔開 }
+                @else if (kind==='fill' || kind==='annotate') { 每格一行，同義答案用 | 隔開 }
+                @else if (kind==='numeric') { 輸入數值或下限~上限，例如 8~12，不含單位 }
+                @else { 依輸入順序從 1 編號，用半形逗號分隔，例如 2,1,3 }
+              </small>
+            }
+            <textarea name="key" rows="2" [maxlength]="mode==='auto' ? 8000 : 4000" [(ngModel)]="key"
+              [required]="mode==='auto'" [placeholder]="readOnly() ? '未填寫' : autoKinds.includes(kind) ? '' : '可填寫示範回答或預期輸出'" [readOnly]="readOnly()"></textarea>
+          </label>
+        }
+        @if (hasReference && (kind!=='hotspot' || useCustom)) {
+          <label class="activity-check"><input type="checkbox" name="shareReference" [(ngModel)]="shareReference" [disabled]="readOnly()">公布結果時顯示參考答案</label>
+        }
+      }
+      @if (mode !== 'none' && !quizOnly()) {
+        <div class="activity-fields">
+          <label>配分<input name="score" type="number" min="1" max="100" step="1" [(ngModel)]="points" required [readOnly]="readOnly()"></label>
+          @if (mode === 'manual' || mode === 'ai') {
+            <label>評分精度<select name="scoreStep" [(ngModel)]="scoreStep" [disabled]="readOnly()">
+              @for (step of scoreSteps; track step) {
+                <option [ngValue]="step">{{ precisionLabel(step) }}</option>
+              }
+            </select></label>
+          }
+        </div>
+      }
+      @if (mode === 'auto' && kind !== 'single') {
+        @if (['short','fill','annotate'].includes(kind)) {
+          <label class="activity-check"><input type="checkbox" name="strict" [(ngModel)]="spec.strict" [disabled]="readOnly()">區分大小寫及全半形</label>
+        }
+        @if (kind === 'multi' || (kind === 'picture' && spec.multiple)) {
+          <label>多選計分方式
+            <select name="multiScoring" [(ngModel)]="spec.multiScoring" [disabled]="readOnly()">
+              @for (mode of multiModes; track mode[0]) { <option [value]="mode[0]">{{ mode[1] }}</option> }
+            </select>
+          </label>
+        } @else if (!['binary','picture','short','numeric'].includes(kind)) {
+          <label class="activity-check"><input type="checkbox" name="partial" [(ngModel)]="spec.partial" [disabled]="readOnly()">部分給分（依正確項目比例，複選誤選會抵銷答對數）</label>
+        }
+      }
+      @if (kind === 'annotate' || (kind === 'hotspot' && !useCustom)) {
+        @if (kind==='hotspot') {
+          <div class="actions">
+            <strong>{{ answerLabel }}</strong>
+            @if (!readOnly() && mode!=='auto') {
+              <button type="button" class="button subtle" (click)="chooseAnswer('custom')">自行填寫</button>
+            }
+          </div>
+          @if (hasReference) {
+            <label class="activity-check"><input type="checkbox" name="shareReference" [(ngModel)]="shareReference" [disabled]="readOnly()">公布結果時顯示參考答案</label>
+          }
+        }
+        @if (!readOnly()) {
+          <p>{{ kind === 'annotate' ? '在圖片上依序點出標註位置。' : '點兩個對角建立矩形，或依序點三個以上的頂點建立多邊形。' }}</p>
+        }
+        @if (kind === 'hotspot' && !readOnly()) {
+          <label class="activity-check"><input name="circle" type="checkbox" [(ngModel)]="circle" (change)="region=[]">圓形（依序點選圓心與圓周）</label>
+        }
+        @if (image()) {
+          <div class="image-map" [class.readonly]="readOnly()" (click)="mark($event)">
+            <ooo-drive-picture [src]="image()" alt="標記位置" />
+            @if (kind === 'hotspot') {
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                @for (r of hotspotPolygons(key); track $index) { <polygon [attr.points]="r" /> }
+              </svg>
+            }
+            @for (pos of kind === 'annotate' ? spec.anchors : region; track $index) {
+              <span [style.left.%]="coord(pos)[0]" [style.top.%]="coord(pos)[1]">{{ $index + 1 }}</span>
+            }
+          </div>
+          @if (!readOnly()) {
+            <div class="actions">
+              @if (kind === 'hotspot') {
+                <button class="button secondary" type="button" [disabled]="circle ? region.length !== 2 : region.length < 2" (click)="finishRegion()">完成區域</button>
+                <span>已設定 {{ lines(key).length }} 個區域</span>
+              }
+              <button class="button subtle" type="button" (click)="kind === 'annotate' ? spec.anchors = [] : key = ''; region = []">清除標記</button>
+            </div>
+          }
+        }
+      }
+    </section>
+    @if (capabilities.classFeedback) {
+      <section class="question-section ai-options" aria-label="AI 點評與評分設定">
+        <label>題目 Instructions（選填）<small class="muted">僅教師可見</small>
+          <textarea name="instructions" [(ngModel)]="notes.instructions" maxlength="4000" rows="3"
+            [placeholder]="readOnly() ? '未填寫' : '可填寫學習目標、答案解析、評分規準或常見迷思。'" [readOnly]="readOnly()"></textarea>
         </label>
+        @if (mode === 'ai') {
+          <small>收題後執行「AI 點評」時一併評分，已有分數的回答會保留。</small>
+        }
+        <details class="format-details">
+          <summary>進階設定與教師備註</summary>
+          @if (notes.courseInstructions) { <p class="activity-prompt">課程 Instructions　{{ notes.courseInstructions }}</p> }
+          @if (notes.categoryInstructions) { <p class="activity-prompt">題庫 Instructions　{{ notes.categoryInstructions }}</p> }
+          @for (field of noteFields; track field[0]) {
+            <label>{{ field[1] }}<textarea [name]="field[0]" [(ngModel)]="notes[field[0]]" maxlength="4000" rows="2" [readOnly]="readOnly()"></textarea></label>
+          }
+        </details>
+      </section>
+    }
+    @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+    @if (!readOnly()) {
+      <div class="actions">
+        <button type="button" class="button secondary" (click)="submit(previewDialog)">預覽題目</button>
+        <button type="submit" class="button primary">儲存題目</button>
+        <button type="button" class="button secondary" (click)="cancelled.emit()">取消</button>
       </div>
     }
-    <details class="activity-image-controls" [open]="!!image()">
-      <summary>題目圖片（選填）</summary>
-      @if (image(); as preview) {
-        <img class="activity-image" [src]="preview" alt="題目圖片預覽">
-        <button type="button" class="button subtle" (click)="image.set('')">移除圖片</button>
-      }
-      <label>上傳圖片（PNG、JPEG 或 WebP，96 KB 以下）
-        <input type="file" accept="image/png,image/jpeg,image/webp" (change)="loadImage($any($event.target))">
-      </label>
-    </details>
-    @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
-    <div class="actions">
-      <button type="submit" class="button primary" [disabled]="readingImage()">儲存題目</button>
-      <button type="button" class="button secondary" (click)="cancelled.emit()">取消</button>
-    </div>
   </fieldset>
 </form>
+
+<dialog #previewDialog class="activity-dialog" aria-label="題目預覽" (close)="preview.set(null)">
+  @if (preview(); as q) {
+    <div class="detail-heading"><h3 class="activity-prompt">{{ q.prompt }}</h3>
+      <button type="button" class="button subtle" (click)="previewDialog.close()">關閉預覽</button>
+    </div>
+    @if (q.image && !['drawing','hotspot','annotate'].includes(q.kind)) { <ooo-drive-picture css="activity-image" [src]="q.image" alt="題目圖片" /> }
+    @if (q.material) { <p class="activity-prompt notice question-material"><strong>背景補充材料</strong><span>{{ q.material }}</span></p> }
+    <div class="activity-response">
+      @if (q.spec) {
+        <ooo-format-response [question]="q" [hotspotKey]="previewRegion" [value]="previewValue()" (changed)="previewValue.set($event)" />
+      } @else if (q.options) {
+        @for (entry of entries(q.options); track entry[0]) {
+          <label class="response-choice" [style.--choice]="optionColor(q,entry[0])">
+            <input type="radio" name="preview">
+            @if (q.optionImages?.[entry[0]]; as img) { <ooo-drive-picture css="format-thumb" [src]="img" [alt]="entry[1]" [width]="800" /> }
+            {{ entry[1] }}{{ q.ratingDisplay === 'stars' ? ' ★' : '' }}
+          </label>
+        }
+      } @else if (q.kind === 'qa') { <textarea aria-label="回覆"></textarea> }
+      @else { <button class="button secondary" type="button" disabled>簽到</button> }
+    </div>
+    @let fields = previewNotes();
+    @if (q.correct || fields.length) {
+      <section class="teacher-preview" aria-label="答案與教師指示">
+        @if (q.correct; as key) {
+          <p class="activity-prompt"><strong>正解</strong>　@if (q.kind==='quiz') { {{ key.toUpperCase() }}. }{{ keyText(q,key) }} · {{ q.points }} 分</p>
+        }
+        @for (item of fields; track item.label) {
+          <p class="activity-prompt"><strong>{{ item.label }}</strong>　{{ item.text }}</p>
+        }
+      </section>
+    }
+    @if (q.allowNewOptions) { <p>允許學員新增選項</p> }
+    @if (q.otherOption) { <p>選擇 {{ q.otherOption.toUpperCase() }} 時須補充文字。</p> }
+    @if (q.reason) { <p>回答理由（{{ q.reason === 'required' ? '必填' : '選填' }}）</p> }
+    @if (q.confidence) { <p>信心程度（{{ q.confidence === 5 ? '五級' : '百分比' }}）</p> }
+  }
+</dialog>

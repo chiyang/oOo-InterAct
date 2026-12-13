@@ -1,8 +1,9 @@
 import {Component, DestroyRef, inject, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
-import {ActivatedRoute, RouterLink} from '@angular/router';
+import {ActivatedRoute} from '@angular/router';
 import {AudienceActivityComponent} from './audience-activity';
 import {OnlineCountComponent} from './online-count';
+import {studentMembership} from './student-membership';
 import {readRoomKey, type InvitationKey} from './config';
 import {connectProject, errorText, signInGoogle, visitorUser, type ProjectSession} from './firebase';
 import {
@@ -21,7 +22,7 @@ import {
 
 @Component({
   selector: 'class-pulse-student',
-  imports: [FormsModule, RouterLink, AudienceActivityComponent, OnlineCountComponent],
+  imports: [FormsModule, AudienceActivityComponent, OnlineCountComponent],
   templateUrl: './student.html'
 })
 export class StudentComponent {
@@ -32,7 +33,7 @@ export class StudentComponent {
   private generation = 0;
   private lastKey = '';
   readonly invitation = signal<Invite | null>(null);
-  readonly member = signal<Member | null>(null);
+  readonly member = inject(studentMembership);
   readonly state = signal<RoomState | null>(null);
   readonly activities = signal<{ db: ProjectSession['db']; roomId: string; uid: string } | null>(null);
   readonly connected = signal(false);
@@ -87,7 +88,6 @@ export class StudentComponent {
     const generation = ++this.generation;
     this.disconnect();
     this.invitation.set(null);
-    this.member.set(null);
     this.state.set(null);
     this.connected.set(false);
     this.loading.set(true);
@@ -167,6 +167,7 @@ export class StudentComponent {
   }
 
   private disconnect(): void {
+    this.member.set(null);
     this.activities.set(null);
     for (const stop of this.cleanup.splice(0)) stop();
     this.stopPresence?.();

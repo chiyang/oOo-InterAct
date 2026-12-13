@@ -1,42 +1,39 @@
 <section class="student-shell">
-  <a routerLink="/" class="text-link back-link">← 回到加入頁</a>
   <div class="panel student-panel">
     @if (invitation(); as room) {
-      <p class="eyebrow">{{ room.mode === 'visitor' ? '匿名房間' : 'Google 記名房間' }}</p>
-      <h1>{{ room.title }}</h1>
+      <header class="student-room-heading">
+        <h1>{{ room.title }}</h1>
+        @if (member()) {
+          <span class="status-pill" [class.live]="state()?.phase === 'active'" role="status">
+            <span aria-hidden="true"></span>
+            @if (state(); as roomState) { {{ roomState.phase === 'waiting' ? '已加入，等待開始' : phaseLabel[roomState.phase] }} }
+            @else { 同步中 }
+          </span>
+        }
+        <p class="student-room-meta">
+          <span>{{ room.mode === 'visitor' ? '匿名房間' : 'Google 記名房間' }}</span>
+          @if (member(); as seat) {
+            <span aria-hidden="true">·</span>
+            <span class="student-name" [title]="seat.label"><span class="sr-only">你的顯示名稱：</span><bdi>{{ seat.label }}</bdi></span>
+          }
+          @if (state()?.phase === 'waiting' && activities(); as context) {
+            <class-pulse-online-count [database]="context.db" [roomId]="context.roomId" screen="waiting" />
+          }
+        </p>
+      </header>
     } @else {
       <h1>加入房間</h1>
     }
     @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
     @if (loading()) {
       <p class="muted" role="status">正在確認房間與登入狀態…</p>
-    } @else if (member(); as seat) {
-      <div class="student-status" aria-live="polite">
-        @if (state(); as roomState) {
-          <div class="actions">
-            <p class="status-pill" [class.live]="roomState.phase === 'active'"><span></span>{{ phaseLabel[roomState.phase] }}</p>
-            @if (roomState.phase === 'waiting' && activities(); as context) {
-              <class-pulse-online-count [database]="context.db" [roomId]="context.roomId" screen="waiting" />
-            }
-          </div>
-          @if (roomState.phase === 'waiting') {
-            <h2>已加入，等待開始</h2>
-          } @else if (roomState.phase === 'active') {
-            <h2>房間已開始</h2>
-          } @else {
-            <h2>活動已結束</h2>
-          }
-        } @else {
-          <p class="muted">正在同步房間狀態…</p>
-        }
-        <p class="muted student-name">你的顯示名稱 <strong>{{ seat.label }}</strong></p>
-        @if (!connected() && state()?.phase !== 'ended') {
-          <p class="notice muted">連線中斷或重連中，會在恢復後同步最新狀態。</p>
-        }
-      </div>
+    } @else if (member()) {
+      @if (!connected() && state() && state()?.phase !== 'ended') {
+        <p class="notice muted" role="status">連線中斷或重連中，會在恢復後同步最新狀態。</p>
+      }
       @if (activities(); as context) {
         <class-pulse-audience-activity [database]="context.db" [roomId]="context.roomId" [participantId]="context.uid"
-          [active]="state()?.phase === 'active'" [connected]="connected()" />
+          [active]="state()?.phase === 'active'" [endedAt]="state()?.endedAt" [connected]="connected()" />
       }
     } @else if (invitation()?.mode === 'visitor') {
       <form class="visitor-join-form" (ngSubmit)="join()">

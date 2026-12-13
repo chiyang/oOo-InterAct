@@ -1,0 +1,23 @@
+@if (!choosing()) {
+  <button type="button" class="button secondary" [disabled]="disabled() || busy()" (click)="chooseCategory()">加入題庫</button>
+} @else {
+  <form class="add-to-bank" (ngSubmit)="save()">
+    @if (categories().length) {
+      <label>題庫分類
+        <select name="category" [(ngModel)]="category" [disabled]="busy()">
+          @for (group of categories(); track group.id) { <option [value]="group.id">{{ group.name }}</option> }
+          <option value="">＋ 新增分類</option>
+        </select>
+      </label>
+    }
+    @if (!category) {
+      <label>新分類名稱<input name="categoryName" [(ngModel)]="name" maxlength="100" required [disabled]="busy()" /></label>
+    }
+    <div class="actions">
+      <button type="submit" class="button primary" [disabled]="busy() || disabled() || (!category && !name.trim())">儲存到題庫</button>
+      <button type="button" class="button subtle" [disabled]="busy()" (click)="choosing.set(false); error.set('')">取消</button>
+    </div>
+  </form>
+}
+@if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+@if (message()) { <p class="notice success" role="status">{{ message() }}</p> }

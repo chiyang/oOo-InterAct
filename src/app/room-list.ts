@@ -1,3 +1,4 @@
+import {RouterLink} from '@angular/router';
 import {DatePipe} from '@angular/common';
 import {Component, computed, effect, input, linkedSignal, output, signal} from '@angular/core';
 import type {Database} from 'firebase/database';
@@ -19,7 +20,7 @@ const roomsPerPage = 5;
 
 @Component({
   selector: 'class-pulse-room-list',
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink],
   templateUrl: './room-list.html'
 })
 export class RoomListComponent {

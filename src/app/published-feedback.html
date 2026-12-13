@@ -1,0 +1,70 @@
+@let q = question();
+@let reply = saved();
+@let mine = !projection() && uid() && reply;
+@let map = mine && (q.kind === 'annotate' || q.kind === 'hotspot');
+@let drawing = mine && q.kind === 'drawing' && answer() === '繪圖作品';
+@if (q.image && ['hotspot','annotate','drawing'].includes(q.kind) && !map && !drawing) {
+  <ooo-drive-picture [src]="q.image" alt="題目附圖" css="activity-image" />
+}
+@if (stats() || progress() || whole() || feedbackError()) {
+  <section class="class-results" aria-label="全班結果">
+    @if (stats()) { <class-pulse-activity-results [question]="q" [result]="result()" /> }
+    @if (projection() && result().correct && leaders().length) {
+      <section class="quiz-leaders" aria-label="競答累積排名">
+        <strong>累積排名</strong>
+        <ol>
+          @for (entry of leaders(); track $index) {
+            <li><b>{{ entry.rank }}</b><span [title]="entry.label">{{ entry.label }}</span><strong>{{ entry.score }} 分</strong></li>
+          }
+        </ol>
+      </section>
+    }
+    @if (progress(); as task) {
+      <section class="feedback-progress notice" role="status">
+        <div class="option-progress-label">
+          <span>AI 點評{{ task.state === 'paused' ? '已暫停' : '中' }}</span>
+          @if (task.total > 1) { <strong>{{ task.done }} / {{ task.total }} 項</strong> }
+        </div>
+        @if (task.total === 1 && task.state === 'working') {
+          <progress class="answer-progress-bar" aria-label="AI 點評中"></progress>
+        } @else if (task.total > 1) {
+          <progress class="answer-progress-bar" [value]="task.done" [max]="task.total" aria-label="AI 處理進度"></progress>
+        }
+      </section>
+    }
+    @if (whole()) {
+      <section class="notice class-feedback" aria-label="全班點評" aria-live="polite">
+        <strong>全班點評</strong>
+        @for (paragraph of paragraphs(); track $index) { <p class="feedback-text">{{ paragraph }}</p> }
+      </section>
+    } @else if (feedbackError()) { <p class="muted">暫時無法讀取全班點評。</p> }
+  </section>
+}
+@if (mine && reply) {
+  <section class="replay-answer" aria-label="你的回答">
+    <div class="heading">
+      <strong>你的回答</strong>
+      @if (score(); as points) { <span class="answer-score">{{ points.label }}　<strong>{{ points.value }}</strong></span> }
+    </div>
+    @if (quizDetails(); as detail) { <small class="muted">{{ detail }}</small> }
+    @if (drawing) {
+      <ooo-drawing-preview [fields]="decode(reply.value)" [background]="q.image" alt="你的繪圖" />
+    } @else if (map) {
+      <ooo-format-response [question]="q" [projected]="true" [value]="reply.value" />
+      @if (q.kind === 'annotate') { <p>{{ answer() }}</p> }
+    } @else if (answer().length > 240 || q.kind === 'code') {
+      <details><summary>查看我的完整回答</summary><pre>{{ answer() }}</pre></details>
+    } @else {
+      <p>{{ answer() }}</p>
+    }
+    @if (reply.other || reply.reason || reply.confidence !== undefined) { <p class="muted">{{ replyDetails(q,reply) }}</p> }
+  </section>
+  <div aria-live="polite">
+    @if (personal()) {
+      <section class="personal notice" aria-label="你的 AI 評語">
+        <strong>你的 AI 評語</strong>
+        <p>{{ personal() }}</p>
+      </section>
+    } @else if (personalError()) { <p class="muted">暫時無法讀取你的評語。</p> }
+  </div>
+} @else if (reply === null && !projection()) { <p class="muted">你沒有作答這一題。</p> }

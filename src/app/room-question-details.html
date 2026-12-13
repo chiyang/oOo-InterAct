@@ -1,0 +1,49 @@
+@let q = question();
+@let original = source();
+<section class="room-question-content" aria-label="題目內容">
+  <div class="question-info">
+    <span class="muted">{{ labels[q.kind] }}@if (!inForm()) { · {{ q.seconds ? q.seconds + ' 秒' : '不限時' }} }
+      @if (q.kind === 'rating') { · 1–{{ ratingMaximum(q) }} {{ ratingUnit(q) }} }
+      @if (original?.manualPoints) {
+        · {{ original?.ai?.directScore ? 'AI 評分' : '教師評分' }} · 滿分 {{ original?.manualPoints }} 分（{{ precisionLabel(original?.scoreStep) }}）
+      }
+    </span>
+    @if (original) {
+      <ooo-add-to-bank [database]="database()" [source]="original" [disabled]="disabled()" />
+    }
+  </div>
+  @if (q.image && !['hotspot','annotate','drawing'].includes(q.kind)) {
+    <ooo-drive-picture css="activity-image" [src]="q.image" alt="題目附圖" />
+  }
+  @if (q.material) { <p class="activity-prompt question-material"><strong>背景補充材料</strong><span>{{ q.material }}</span></p> }
+  @if (q.spec) {
+    <ooo-format-response [question]="q" [projected]="true" [hotspotKey]="regionKey()" />
+    @if (original?.correct; as key) {
+      <p class="activity-prompt answer-key"><strong>正解</strong>　{{ keyText(q,key) }} · {{ original?.points }} 分</p>
+    }
+  } @else if (q.kind === 'quiz' || q.kind === 'poll') {
+    <ul class="activity-counts question-choices">
+      @for (option of options(); track option[0]) {
+        <li [style.--choice]="optionColor(q,option[0])">
+          @if (q.optionImages?.[option[0]]; as image) {
+            <ooo-drive-picture css="choice-image" [src]="image" [alt]="'選項 ' + option[0].toUpperCase()" [width]="800" />
+          }
+          <span>{{ option[1] }}</span>
+          @if (original?.correct === option[0]) { <strong class="answer-key">正解 · {{ original?.points }} 分</strong> }
+        </li>
+      }
+    </ul>
+  }
+  @if (original?.notes?.reference; as answer) {
+    <p class="activity-prompt answer-key"><strong>參考答案</strong>　{{ referenceText(q,answer) }}</p>
+  }
+  @if (settings()) { <p class="muted">{{ settings() }}</p> }
+  @if (notes().length) {
+    <details class="question-notes">
+      <summary>AI 指示與教師備註</summary>
+      @for (field of notes(); track field.label) {
+        <p class="activity-prompt"><strong>{{ field.label }}</strong>　{{ field.text }}</p>
+      }
+    </details>
+  }
+</section>

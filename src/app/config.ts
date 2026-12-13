@@ -22,6 +22,7 @@ export interface WorkspaceTab {
   pendingRoom?: RoomRequest;
 }
 
+export const databaseRoot = 'oOoInterAct';
 const fields = ['apiKey', 'authDomain', 'projectId', 'databaseURL', 'appId'] as const;
 const keyPrefix = 'TCP1.';
 const storageKey = 'classpulse.teacher.v1';
@@ -66,6 +67,13 @@ export function validateFirebase(value: unknown): FirebaseSettings {
     throw new Error('請確認使用 Firebase Web App 的 apiKey 和 appId。');
   }
   return config;
+}
+
+export function firebaseRulesUrl({projectId, databaseURL}: {projectId: string; databaseURL?: string}): string {
+  const base = 'https://console.firebase.google.com/project/' + encodeURIComponent(projectId) + '/database';
+  if (!databaseURL) return base;
+  const instance = new URL(databaseURL).hostname.split('.')[0];
+  return base + '/' + encodeURIComponent(instance) + '/rules';
 }
 
 export function parseFirebase(text: string): FirebaseSettings {

@@ -1,0 +1,99 @@
+<ng-template #scoringFields>
+  <label>計分模式<select name="mode" [ngModel]="scoring().mode" (ngModelChange)="mode($event)">
+    @for (m of modes; track m[0]) { <option [value]="m[0]">{{ m[1].label }}</option> }
+  </select></label>
+  @if (scoring().mode !== 'none') {
+    <div class="activity-fields">
+      <label>每題滿分<select name="points" [ngModel]="scoring().maxPoints" (ngModelChange)="changeScoring({maxPoints: $event})">
+        @for (n of [500,1000,2000]; track n) { <option [ngValue]="n">{{ n }} 分</option> }
+      </select></label>
+      @if (scoring().mode !== 'accuracy') {
+        <label>速度權重 {{ scoring().weight * 100 | number:'1.0-0' }}%<input type="range" name="weight" min="0" max="1" step="0.05"
+          [ngModel]="scoring().weight" (ngModelChange)="changeScoring({weight: +$event})"></label>
+      }
+    </div>
+    <p class="muted">{{ scoring().weight ? '全對可得約 ' + slowest() + ' 至 ' + scoring().maxPoints + ' 分' : '限時內全對可得 ' + scoring().maxPoints + ' 分' }}，多選題依答題比例計分。</p>
+  } @else { <p class="muted">記錄正確性及答題時間，供活動結果分析使用。</p> }
+</ng-template>
+@if (view() === 'bank') {
+  <class-pulse-question-picker #picker [database]="database()" source="set" [quizOnly]="true" [limit]="capacity()" [existing]="bankIds()"
+    (picked)="addBank($event,picker.sourceName())" (cancelled)="view.set('group')" />
+} @else if (view() === 'editor') {
+  <div class="activity-editor">
+    <label class="activity-check"><input type="checkbox" [checked]="!!itemScoring()" (change)="setItemOverride($any($event.target).checked)">自訂這一題的計分方式</label>
+    @if (itemScoring()) { <ng-container [ngTemplateOutlet]="scoringFields" /> }
+  </div>
+  <class-pulse-question-editor [quizOnly]="true" [questionId]="editId()" [question]="editQuestion()"
+    (saved)="acceptQuestion($event)" (cancelled)="view.set('group')" />
+} @else if (view() === 'room') {
+  <div class="detail-heading"><h2>從房間選題</h2><button class="button subtle" (click)="view.set('group')">返回</button></div>
+  <ul class="picker-questions">
+    @for (row of eligibleRoom(); track row.id) {
+      @let included = roomIds().has('room/' + row.id);
+      <li><label class="picker-question"><input type="checkbox" [checked]="included || checked().includes(row.id)"
+        [disabled]="included || (!checked().includes(row.id) && checked().length >= capacity())" (change)="toggleRoom(row.id)">
+        <span>{{ row.question.prompt }} @if (included) { <small>已加入</small> }</span></label></li>
+    } @empty { <li class="muted">房間目前沒有適用競答的待發布題目。</li> }
+  </ul>
+  <div class="actions"><button class="button primary" [disabled]="!checked().length" (click)="addRoom()">加入這組競答（{{ checked().length }} 題）</button></div>
+} @else {
+  <div class="detail-heading"><h2>{{ started() ? '競答題單' : existingGroup() ? '編輯限時競答' : '建立限時競答' }}</h2><button type="button" class="button subtle" [disabled]="busy()" (click)="closed.emit()">關閉</button></div>
+  @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+  <form class="activity-editor" (ngSubmit)="save(false)">
+    <fieldset [disabled]="busy() || locked() || started()">
+      <label>競答名稱<input name="title" maxlength="100" placeholder="例如：課前暖身" required [ngModel]="title()" (ngModelChange)="title.set($event)"></label>
+      <h3>競答題目（{{ picks().length }} 題）</h3>
+      @if (!started()) {
+        <p class="muted">可混合有正解的單選題、多選題、是非題和圖片選擇題。</p>
+        <div class="actions">
+          <button type="button" class="button secondary" [disabled]="!capacity()" (click)="view.set('bank')">從既有題組加入</button>
+          <button type="button" class="button secondary" [disabled]="!capacity()" (click)="openRoom()">從房間選題</button>
+          <button type="button" class="button subtle" [disabled]="!capacity()" (click)="edit()">新增競答題目</button>
+        </div>
+      }
+      <ol class="activity-list quiz-picks">
+        @for (p of picks(); track p.id; let i = $index) {
+          <li><div class="activity-item-copy"><strong>{{ i + 1 }}. {{ p.question.prompt }}</strong>
+            <small>{{ p.question.seconds || settings().seconds }} 秒 · {{ quizDescription(p.question) }}
+              @if (p.scoring; as custom) { · {{ modeLabels[custom.mode].label }} @if (custom.mode !== 'none') { · {{ custom.maxPoints }} 分 } }</small></div>
+            @if (!started()) { <div class="actions">
+              <button type="button" class="button subtle" (click)="edit(p.id)">編輯</button>
+              <button type="button" class="button subtle" [disabled]="!i" (click)="move(i,-1)">上移</button>
+              <button type="button" class="button subtle" [disabled]="i + 1 === picks().length" (click)="move(i,1)">下移</button>
+              <button type="button" class="button subtle" (click)="remove(p.id)">移出</button>
+            </div> }
+          </li>
+        } @empty { <li class="muted">請先加入至少一題。</li> }
+      </ol>
+      <details class="quiz-settings"><summary>計分與出題設定 · {{ modeLabels[settings().mode].label }} · {{ settings().seconds }} 秒／題</summary>
+        <p class="muted">題目另設秒數時，使用該題秒數。</p>
+      <label>預設每題秒數<input type="number" name="seconds" min="1" max="3600" required [ngModel]="settings().seconds" (ngModelChange)="change('seconds',$event)"></label>
+      <ng-container [ngTemplateOutlet]="scoringFields" />
+      <div class="activity-fields">
+        <label>投影累積排名<select name="frequency" [ngModel]="settings().frequency" (ngModelChange)="change('frequency',$event)">
+          <option value="manual">隨正解顯示</option><option value="each">每題結束</option><option value="three">每三題結束</option><option value="final">僅本組結束</option><option value="off">不公開排名</option>
+        </select></label>
+        <label>排名人數<select name="limit" [ngModel]="settings().limit" (ngModelChange)="change('limit',$event)">@for(n of [3,5,10,0]; track n) { <option [ngValue]="n">{{ n ? '前 ' + n + ' 位' : '全部' }}</option> }</select></label>
+      </div>
+      <label class="activity-check"><input type="checkbox" name="anonymous" [ngModel]="settings().anonymous" (ngModelChange)="change('anonymous',$event)">排行榜使用匿名代號</label>
+      <label class="activity-check"><input type="checkbox" name="ceremony" [ngModel]="settings().ceremony !== false" (ngModelChange)="change('ceremony',$event)">公布最終排名時顯示頒獎台</label>
+      <div class="quiz-advance">
+        <label class="activity-check"><input type="checkbox" name="autoAdvance" [ngModel]="!!settings().autoAdvance" (ngModelChange)="toggleAutoAdvance($event)">自動公布正解，</label>
+        <label><input type="number" name="advanceSeconds" aria-label="下一題倒數秒數" inputmode="numeric" min="1" max="3600" step="1" required
+          [disabled]="!settings().autoAdvance" [ngModel]="settings().advanceSeconds" (ngModelChange)="change('advanceSeconds',$event)">秒後接續本組下一題</label>
+      </div>
+      @if (settings().autoAdvance && !validAdvanceSeconds(settings().advanceSeconds)) {
+        <p class="notice error" role="alert">請輸入 1 至 3600 的整數秒數。</p>
+      }
+      @if (settings().autoAdvance) { <p class="muted">請保持教師房間開啟，可在房間內暫停自動出題。</p> }
+      </details>
+    </fieldset>
+    @if (!started()) {
+      <p class="muted">{{ phase() === 'waiting' ? '可先儲存多組競答，開始房間後再選一組出題。' : '儲存後可從房間開始。按「開始競答」會儲存本組並立即發布第一題。' }}</p>
+      <div class="actions">
+        <button type="submit" class="button primary" [disabled]="!valid() || locked() || busy()">儲存競答</button>
+        @if (phase() === 'active') { <button type="button" class="button secondary" [disabled]="!canPublish() || !valid() || locked() || busy()" (click)="save(true)">開始競答</button> }
+      </div>
+    }
+  </form>
+}

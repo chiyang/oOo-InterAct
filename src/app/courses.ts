@@ -1,13 +1,15 @@
-import {get, onValue, ref, runTransaction, type Database, type Unsubscribe} from 'firebase/database';
+import {get, onValue, ref, set, runTransaction, type Database, type Unsubscribe} from 'firebase/database';
+import {databaseRoot} from './config';
 
 export interface Course {
   name: string;
+  instructions?: string;
 }
 
 export type Courses = Record<string, Course>;
 export const newCourseChoice = 'new';
 export const courseNameMaxLength = 100;
-const path = 'classPulse/courses';
+const path = databaseRoot + '/courses';
 
 export function watchCourses(db: Database, receive: (courses: Courses) => void, error: (reason: Error) => void): Unsubscribe {
   return onValue(ref(db, path), snapshot => receive(snapshot.val() ?? {}), error);
@@ -26,4 +28,8 @@ export async function saveCourse(db: Database, name: string): Promise<string> {
   const course = ref(db, path + '/' + id);
   await runTransaction(course, current => current ? undefined : {name: trimmed}, {applyLocally: false});
   return id;
+}
+
+export function setCourseInstructions(db: Database,id: string, text: string) {
+  return set(ref(db,path+'/'+id+'/instructions'),text.trim() || null);
 }

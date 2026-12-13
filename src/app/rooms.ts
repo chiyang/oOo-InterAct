@@ -1,6 +1,8 @@
+import type {DisplayOptions} from './result-display';
 import type {User} from 'firebase/auth';
 import {bankPath, copySetDrafts, type RoomDrafts} from './activity-content';
-import type {ActivityResponses, PublishedActivities} from './activity-session';
+import type {ActivityResponses, PublishedActivities, Replay, TeacherGrades} from './activity-session';
+import {databaseRoot} from './config';
 import {
   get,
   increment,
@@ -68,6 +70,7 @@ export interface DisplayMember extends Member {
 }
 
 export interface SheetArchive {
+  analyticsVersion?: number;
   account: string;
   fileId?: string;
   savedAt?: number;
@@ -75,12 +78,45 @@ export interface SheetArchive {
   lease?: {id: string; startedAt: number; endedAt?: number};
 }
 
-const root = 'classPulse';
-export const roomPath = (id: string) => root + '/rooms/' + id;
+export const roomPath = (id: string) => databaseRoot + '/rooms/' + id;
+export const showcasePath = (id: string) => roomPath(id) + '/answerShowcase';
+export const aiAnswerPath=(room:string)=>roomPath(room)+'/aiAnswer';
+const rosterPath=(room:string)=>roomPath(room)+'/projectRoster';
+export function projectRoster(db:Database,room:string,visible:boolean) {
+  return set(ref(db,rosterPath(room)),visible ? true : null);
+}
+export function watchProjectedRoster(db:Database,room:string,receive:(visible:boolean)=>void) {
+  return onValue(ref(db,rosterPath(room)),snapshot=>receive(snapshot.val()===true),()=>receive(false));
+}
+const projectedQrPath = (room: string) => roomPath(room) + '/projectedQrUntil';
+
+// Bind the switch to this invitation. A renewed invitation starts hidden.
+export function setProjectedQr(db: Database, room: string, expiresAt: number | null) {
+  return set(ref(db, projectedQrPath(room)), expiresAt);
+}
+
+export function watchProjectedQr(db: Database, room: string, receive: (expiresAt: number | null) => void) {
+  return onValue(ref(db, projectedQrPath(room)), snapshot => receive(snapshot.val()), () => receive(null));
+}
+
+// Older rules reject even a null write to a field they don't recognize.
+export async function clearShowcaseChanges(db: Database, room: string, resetRoster=false) {
+  const path = showcasePath(room);
+  const replay = roomPath(room) + '/feedbackReplay';
+  const qr = projectedQrPath(room);
+  const floor=roomPath(room)+'/questionFloor';
+  const [display,review,invite,asking,roster,answer] = await Promise.all([
+    get(ref(db,path + '/id')),get(ref(db,replay)),get(ref(db,qr)),get(ref(db,floor)),resetRoster ? get(ref(db,rosterPath(room))) : null,
+    get(ref(db,aiAnswerPath(room)+'/id'))
+  ]);
+  return {...(display.exists() ? {[path]:null} : {}), ...(review.exists() ? {[replay]:null} : {}),
+    ...(invite.exists() ? {[qr]:null} : {}), ...(asking.exists() ? {[floor]:null} : {}),
+    ...(answer.exists() ? {[aiAnswerPath(room)]:null} : {}), ...(roster?.exists() ? {[rosterPath(room)]:null} : {})};
+}
 export const roomMemberCountPath = (id: string) => roomPath(id) + '/memberCount';
-const indexPath = (id: string) => root + '/roomIndex/' + id;
-const invitePath = (token: string) => root + '/invites/' + token;
-const deletedRoomPath = (id: string) => root + '/deletedRooms/' + id;
+const indexPath = (id: string) => databaseRoot + '/roomIndex/' + id;
+const invitePath = (token: string) => databaseRoot + '/invites/' + token;
+const deletedRoomPath = (id: string) => databaseRoot + '/deletedRooms/' + id;
 export const memberLabelMaxLength = 120;
 export const sheetArchivePath = (id: string) => roomPath(id) + '/sheetArchive';
 export const archiveLeaseDuration = 120_000;
@@ -95,7 +131,7 @@ export class DeletedRoomRequestError extends Error {}
 
 export async function checkOwner(db: Database, uid: string): Promise<boolean> {
   try {
-    return (await get(ref(db, root + '/ownerUid'))).val() === uid;
+    return (await get(ref(db, databaseRoot + '/ownerUid'))).val() === uid;
   } catch (error) {
     if (/permission.denied/i.test(String(error))) return false;
     throw error;
@@ -109,9 +145,11 @@ export async function createRoom(db: Database, {identity, title, mode, courseId,
   const info = {title, mode, createdAt: serverTimestamp(), ...(courseId ? {courseId} : {})};
   const expiresAt = Date.now() + invitationDuration;
   try {
-    const drafts = questionSetId ? copySetDrafts((await get(ref(db, bankPath))).val() ?? {}, questionSetId) : undefined;
+    const courseInstructions = courseId && questionSetId
+      ? (await get(ref(db,databaseRoot+'/courses/'+courseId+'/instructions'))).val() ?? undefined : undefined;
+    const drafts = questionSetId ? copySetDrafts((await get(ref(db, bankPath))).val() ?? {}, questionSetId, courseInstructions) : undefined;
     await update(ref(db), {
-      [path]: {info, state: {phase: 'waiting'}, token: identity.token, ...(drafts ? {drafts} : {})},
+      [path]: {info, state: {phase: 'waiting'}, token: identity.token, progressMemberBaseline: 0, ...(drafts ? {drafts} : {})},
       [indexPath(identity.id)]: info,
       [invitePath(identity.token)]: {roomId: identity.id, title, mode, expiresAt}
     });
@@ -145,7 +183,7 @@ export async function deleteRoom(db: Database, id: string): Promise<void> {
 }
 
 export function watchRoomIndex(db: Database, receive: (value: Record<string, RoomInfo>) => void, error: (reason: Error) => void): Unsubscribe {
-  return onValue(ref(db, root + '/roomIndex'), snap => receive(snap.val() ?? {}), error);
+  return onValue(ref(db, databaseRoot + '/roomIndex'), snap => receive(snap.val() ?? {}), error);
 }
 
 export async function roomToken(db: Database, id: string): Promise<string> {
@@ -211,9 +249,11 @@ export async function changePhase(db: Database, id: string, phase: 'active' | 'e
   const state = ref(db, roomPath(id) + '/state');
   const current: RoomState | null = (await get(state)).val();
   if (current?.phase === phase) return;
-  const times = phase === 'active' ? {startedAt: serverTimestamp()} : {endedAt: serverTimestamp()};
   try {
-    await update(state, {phase, ...times});
+    if (phase === 'ended') {
+      const path = roomPath(id) + '/state/';
+      await update(ref(db), {[path + 'phase']: phase, [path + 'endedAt']: serverTimestamp(), ...await clearShowcaseChanges(db, id,true)});
+    } else await update(state, {phase, startedAt: serverTimestamp()});
   } catch (error) {
     if ((await get(state)).child('phase').val() !== phase) throw error;
   }
@@ -236,6 +276,7 @@ export async function reopenRoom(db: Database, id: string): Promise<void> {
   if (checkingArchive(archive)) throw new Error('目前正在更新 Google Sheets，請等封存完成後再續開。');
 
   const changes: Record<string, unknown> = {
+    ...await clearShowcaseChanges(db, id,true),
     [path + '/state']: {phase: 'active', startedAt: current.startedAt ?? serverTimestamp(), resumedAt: serverTimestamp()},
     [invitePath(token) + '/expiresAt']: Date.now() + offset + invitationDuration
   };
@@ -352,10 +393,9 @@ export function trackPresence(db: Database, id: string, uid: string, error: (rea
   };
 }
 
-export async function readRoomRecords(db: Database, id: string) {
-  const snap = await get(ref(db, roomPath(id)));
+function roomSnapshot(snap: import('firebase/database').DataSnapshot) {
   const room = snap.val();
-  if (room?.state?.phase !== 'ended') throw new Error('請先結束房間。');
+  if (!room?.state) throw new Error('找不到這個房間。');
   const members = displayRoomMembers(room.members ?? {});
   return {
     room: room.info as RoomInfo,
@@ -364,6 +404,32 @@ export async function readRoomRecords(db: Database, id: string) {
     members,
     drafts: (room.drafts ?? {}) as RoomDrafts,
     published: (room.published ?? {}) as PublishedActivities,
-    replies: (room.replies ?? {}) as Record<string, ActivityResponses>
+    replies: (room.replies ?? {}) as Record<string, ActivityResponses>,
+    ...(room.teacherGrades ? {teacherGrades: room.teacherGrades as Record<string, TeacherGrades>} : {}),
+    ...(room.speedGrades ? {speedGrades: room.speedGrades as Record<string, Record<string, number>>} : {}),
+    speedAutoFor: (room.speedAutoFor ?? null) as string | null,
+    sheetArchive: (room.sheetArchive ?? null) as SheetArchive | null,
+    replay: room.feedbackReplay as Replay | undefined,
+    resultDisplay: room.resultDisplay as DisplayOptions | undefined,
+    currentActivityId: (room.currentActivityId ?? null) as string | null
   };
+}
+
+export async function readRoomSnapshot(db: Database, id: string) {
+  return roomSnapshot(await get(ref(db, roomPath(id))));
+}
+
+export function watchRoomSnapshot(
+  db: Database, id: string, receive: (records: ReturnType<typeof roomSnapshot>) => void, error: (reason: Error) => void
+) {
+  return onValue(ref(db, roomPath(id)), snap => {
+    if (snap.hasChild('state')) receive(roomSnapshot(snap));
+    else error(new Error('找不到這個房間。'));
+  }, error);
+}
+
+export async function readRoomRecords(db: Database, id: string) {
+  const {currentActivityId, sheetArchive, speedAutoFor, ...records} = await readRoomSnapshot(db, id);
+  if (records.state.phase !== 'ended') throw new Error('請先結束房間。');
+  return records;
 }

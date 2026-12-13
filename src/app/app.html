@@ -1,7 +1,8 @@
 <a class="skip-link" href="#main-content" (click)="focusMain($event)">跳至主要內容</a>
 <header class="masthead">
   <div class="navigation site-width">
-    <a class="brand" routerLink="/" aria-label="oOo InterAct 首頁">
+    <a class="brand" [routerLink]="roomMember() ? null : '/'" [attr.role]="roomMember() ? 'img' : null"
+      [attr.aria-label]="roomMember() ? 'oOo InterAct' : 'oOo InterAct 首頁'">
       <span class="brand-mark" aria-hidden="true">
         <span class="connection-mark"><span></span></span>
       </span>
@@ -9,8 +10,12 @@
     </a>
     <div class="navigation-actions">
       <nav aria-label="主選單">
-        <a routerLink="/" routerLinkActive="nav-current" [routerLinkActiveOptions]="{exact: true}">加入房間</a>
-        <a routerLink="/teacher" routerLinkActive="nav-current">活動工作台</a>
+        @if (roomMember()) {
+          <a routerLink="/" [replaceUrl]="true">離開房間</a>
+        } @else {
+          <a routerLink="/" routerLinkActive="nav-current" [routerLinkActiveOptions]="{exact: true}">加入房間</a>
+          <a routerLink="/teacher" routerLinkActive="nav-current">活動工作台</a>
+        }
       </nav>
       <details #themePicker class="theme-picker" (keydown.escape)="themePicker.open = false; themeTrigger.focus()">
         <summary #themeTrigger aria-label="主題配色" title="主題配色">

@@ -1,0 +1,122 @@
+@let q = question();
+@let s = q.spec!;
+@let a = fields();
+@let view = projected();
+@if (q.kind === 'author') {
+  @if (!view) { <ooo-student-question [fields]="a" (changed)="emit($event)" /> }
+  @else { <p class="muted">請在手機上出題</p> }
+} @else if (q.kind === 'hotspot' || q.kind === 'annotate') {
+  <div class="image-map" [class.readonly]="view || q.kind === 'annotate'" (click)="q.kind === 'hotspot' && locate($event)">
+    <ooo-drive-picture [src]="q.image" alt="作答圖片" />
+    @if (regions().length) {
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="正解區域">
+        @for (region of regions(); track $index) { <polygon [attr.points]="region" /> }
+      </svg>
+    }
+    @for (pos of q.kind === 'annotate' ? s.anchors : a; track $index) {
+      <span [style.left.%]="coord(pos)[0]" [style.top.%]="coord(pos)[1]">{{ $index+1 }}</span>
+    }
+  </div>
+}
+@if (['multi','binary','picture','scale'].includes(q.kind)) {
+  @if (multiple()) { <p class="muted">可選 {{ s.min }} 至 {{ s.max ?? s.items?.length }} 項</p> }
+  <div class="format-options" [class.with-images]="!!s.media">
+    @for (id of order(); track id) {
+      @let i = +id - 1;
+      <label class="response-choice" [style.--choice]="color(i)">
+        @if (!view) {
+          <input [type]="multiple() ? 'checkbox' : 'radio'" [checked]="split(a[0]).includes(id)"
+            [disabled]="multiple() && split(a[0]).length >= (s.max ?? s.items!.length) && !split(a[0]).includes(id)" (change)="toggle(0,id)">
+        }
+        <span class="option-progress-copy">
+          @if (s.media) { <ooo-drive-picture css="format-thumb" [src]="s.media[i]" [alt]="s.items![i]" [width]="800" /> }
+          <span class="option-progress-label">
+            <span>{{ id }}. {{ s.items![i] }}</span>
+            @if (live(); as votes) { <small>{{ votes.counts[i] }} 人 · {{ percent(votes.counts[i],votes.total) }}%</small> }
+          </span>
+          @if (live(); as votes) {
+            <progress class="answer-progress-bar" [value]="votes.counts[i]" [max]="votes.total || 1" aria-hidden="true"></progress>
+          }
+        </span>
+      </label>
+    }
+  </div>
+} @else if (q.kind === 'order') {
+  @for (id of sorted(); track id; let i = $index) {
+    <div class="sort-row" [draggable]="!view" (dragstart)="dragIndex=i" (dragover)="$event.preventDefault()"
+      (drop)="move(dragIndex,i); dragIndex=-1">
+      <span>{{ i+1 }}. {{ s.items![+id-1] }}</span>
+      @if (!view) {
+        <button type="button" class="button subtle" [disabled]="i===0" (click)="move(i,i-1)" aria-label="上移">↑</button>
+        <button type="button" class="button subtle" [disabled]="$last" (click)="move(i,i+1)" aria-label="下移">↓</button>
+      }
+    </div>
+  }
+  @if (!view && !value()) { <button type="button" class="button secondary" (click)="emit(sorted())">確認目前順序</button> }
+} @else if (s.columns) {
+  @if (q.kind === 'matrix') {
+    @for (row of s.items; track $index; let i = $index) {
+      <div class="matrix-response">
+        <strong>{{ row }}</strong>
+        @for (col of s.columns; track $index; let j = $index) {
+          <label class="activity-check">
+            @if (!view) { <input [type]="multiple() ? 'checkbox' : 'radio'" [checked]="split(a[i]).includes(''+(j+1))" (change)="toggle(i,''+(j+1))"> }
+            {{ col }}
+          </label>
+        }
+      </div>
+    }
+  } @else {
+    @if (view) { <p>{{ s.columns.join(' · ') }}</p> }
+    @for (row of s.items; track $index; let i = $index) {
+      <label class="pair-row">{{ row }}
+        @if (!view) {
+          <select #pick [value]="a[i] || ''" (change)="update(i,pick.value)">
+            <option value="">請選擇</option>
+            @for (col of s.columns; track $index) { <option [value]="''+($index+1)">{{ col }}</option> }
+          </select>
+        }
+      </label>
+    }
+  }
+} @else if (q.kind === 'allocation' || q.kind === 'fill' || q.kind === 'annotate') {
+  @if (view && s.labels) { <p>{{ s.labels.join(' · ') }}</p> }
+  @if (q.kind === 'allocation') { <p>分配 {{ s.limit }} 點 @if (!view) { · 剩餘 {{ s.limit! - allocated() }} 點 }</p> }
+  @for (label of s.items; track $index; let i = $index) {
+    <label class="pair-row"><span>{{ label }}
+      @if (split(s.numericBlanks || '').includes(''+(i+1))) { <small>數值</small> }</span>
+      @if (!view && s.labels) {
+        <select #tag [value]="a[i] || ''" (change)="update(i,tag.value)">
+          <option value="">請選擇標籤</option>
+          @for (name of s.labels; track name) { <option [value]="name">{{ name }}</option> }
+        </select>
+      } @else if (!view) {
+        <input #part [type]="q.kind === 'allocation' ? 'number' : 'text'" min="0" [value]="a[i] || ''" maxlength="300" (input)="update(i,part.value)">
+      }
+    </label>
+  }
+} @else if (q.kind === 'hotspot') {
+  <p>請在圖中點選，最多 {{ s.limit }} 處。</p>
+  @if (!view && a.length) { <button type="button" class="button subtle" (click)="emit(a.slice(0,-1))">復原上個點位</button> }
+} @else if (q.kind === 'drawing') {
+  @if (!view) { <ooo-drawing [initial]="a" [image]="q.image" (answer)="emit($event)" /> }
+  @else if (q.image) { <ooo-drive-picture css="activity-image" [src]="q.image" alt="繪圖底圖" /> }
+} @else if (q.kind === 'code') {
+  <strong>{{ s.language }}</strong>
+  @if (!view) {
+    <textarea #code class="source-code" aria-label="程式碼" rows="8" maxlength="16000" spellcheck="false" [value]="a[0] || s.starter || ''"
+      (keydown.tab)="indent($event,code)" (input)="update(0,code.value)"></textarea>
+  }
+  @if (s.starter || value()) {
+    <pre class="source-code">@for (token of tokens(); track $index) {<span [class.code-key]="$odd">{{ token }}</span>}</pre>
+  }
+} @else if (q.kind === 'cloud') {
+  <p>最多 {{ s.limit }} 個詞，每詞 40 字以內，以逗號或換行分隔。</p>
+  @if (!view) { <textarea #cloud aria-label="關鍵詞" [value]="initialWords" (input)="words(cloud.value)"></textarea> }
+} @else if (q.kind === 'numeric') {
+  @if (!view) { <input #number aria-label="數值" inputmode="decimal" [value]="a[0] || ''" maxlength="80" (input)="update(0,number.value)"> }
+  @if (s.unit) { <span>單位 {{ s.unit }}</span> }
+} @else if (!view) {
+  <textarea #text aria-label="文字回答" [rows]="q.kind === 'essay' ? 7 : 2" [maxLength]="q.kind === 'essay' ? 16000 : 300"
+    [value]="a[0] || ''" (input)="update(0,text.value)"></textarea>
+}

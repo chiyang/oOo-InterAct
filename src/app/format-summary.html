@@ -1,0 +1,58 @@
+@if (data(); as summary) {
+  @if (summary.matrix; as matrix) {
+    <div class="report-table-wrap">
+      <table class="report-table format-grid">
+        <thead><tr><th>項目</th>@for (column of summary.columns; track $index) { <th>{{ column }}</th> }<th>{{ summary.unit }}</th></tr></thead>
+        <tbody>
+          @for (row of summary.rows; track $index; let i = $index) {
+            <tr><th>{{ row.label }}</th>
+              @for (count of matrix[i]; track $index) {
+                <td [style.background-color]="'color-mix(in srgb, var(--accent) ' + (count * 45 / total()) + '%, white)'">{{ count }}</td>
+              }
+              <td>{{ row.count }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (summary.points; as points) {
+    <div class="image-map readonly heat-map">
+      <ooo-drive-picture [src]="question().image" alt="作答位置分布" />
+      @for (point of points; track $index) {
+        <span [style.left.%]="point.x" [style.top.%]="point.y" [style.opacity]=".35+.65*point.count/peak()"
+          [attr.title]="point.count+' 次'"></span>
+      }
+    </div>
+  } @else if (question().kind === 'cloud') {
+    @if ((summary.distinctWords ?? 0) > summary.rows.length) {
+      <p>共 {{ summary.distinctWords }} 個不同詞彙，顯示出現次數最多的 {{ summary.rows.length }} 個。</p>
+    }
+    @if (!summary.rows.length) { <p>目前沒有可公開的詞彙。</p> }
+    <div class="word-cloud">
+      @for (row of summary.rows; track $index) {
+        <span [style.font-size.rem]="1 + 2*row.count/peak()" [style.color]="color($index)">{{ row.label }} <small>×{{ row.count }}</small></span>
+      }
+    </div>
+  } @else {
+    @if (summary.mean !== undefined) { <strong>平均 {{ summary.mean }} {{ question().spec?.unit }}</strong> }
+    @if (segments().length) {
+      <div class="summary-stack" [class.diverging]="question().kind === 'scale'" aria-hidden="true">
+        @for (segment of segments(); track $index) {
+          <span [style.background-color]="color($index)" [style.left.%]="segment.start"
+            [style.width.%]="segment.width" [attr.title]="segment.label"></span>
+        }
+      </div>
+    }
+    @for (row of summary.rows; track $index) {
+      <div class="format-stat">
+        @if (question().spec?.media?.[$index]; as picture) { <ooo-drive-picture css="format-thumb" [src]="picture" [alt]="row.label" [width]="800" /> }
+        <div class="answer-progress" [style.--choice]="color($index)">
+          <p class="option-progress-label"><span>{{ row.label }}</span>
+            <strong>{{ row.count }} {{ summary.unit }} @if (summary.unit === '人') { · {{ row.count/total() | percent:'1.0-1' }} }</strong>
+          </p>
+          <progress class="answer-progress-bar" [value]="row.count" [max]="summary.unit === '人' ? total() : question().spec?.limit || peak()" [attr.aria-label]="row.label"></progress>
+        </div>
+      </div>
+    }
+  }
+}
