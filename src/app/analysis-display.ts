@@ -1,8 +1,5 @@
-import {Component,input,signal} from '@angular/core';
-import type {Database} from 'firebase/database';
-import {replaceRoomDisplay} from './activity-session';
-import {errorText} from './firebase';
-import type {AnalysisLink} from './analysis-link';
+import {Component,input} from '@angular/core';
+import type {AnalysisFrame, AnalysisLink} from './analysis-link';
 import type {AnalysisSlide} from './analysis-slides';
 
 @Component({
@@ -13,27 +10,19 @@ import type {AnalysisSlide} from './analysis-slides';
       [attr.aria-pressed]="link().active()" (click)="toggle()">
       {{ link().active() ? '停止投影分析' : '投影分析' }}
     </button>
-    @if (error()) { <span class="error" role="alert">{{ error() }}</span> }
+    @if (link().error()) { <span class="error" role="alert">{{ link().error() }}</span> }
   `,
   styles:':host{display:contents} button{min-inline-size:calc(6em + 34px);white-space:nowrap}'
 })
 export class AnalysisToggle {
   readonly link=input.required<AnalysisLink>();
-  readonly database=input.required<Database>();
-  readonly room=input.required<string>();
   readonly disabled=input(false);
-  readonly error=signal('');
+  readonly first=input.required<AnalysisFrame | null>();
 
   async toggle() {
-    this.error.set('');
-    const link=this.link(), db=this.database(), room=this.room();
+    const link=this.link(), first=this.first();
     if (link.active()) return link.stop();
-    if (this.disabled()) return;
-    try {
-      await link.present(()=>replaceRoomDisplay(db,room));
-    } catch(e) {
-      if (room===this.room() && db===this.database()) this.error.set(errorText(e));
-    }
+    if (!this.disabled() && first) await link.present(first);
   }
 }
 

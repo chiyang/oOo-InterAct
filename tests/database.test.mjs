@@ -4,6 +4,8 @@ import {after, before, test} from 'node:test';
 import {assertFails, assertSucceeds, initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {get, goOffline, increment, onValue, ref, remove, serverTimestamp, set, update} from 'firebase/database';
 import {changeSharedAnswer, runAnswer} from '../src/app/ai-answer.ts';
+import {AnalysisLink} from '../src/app/analysis-link.ts';
+import {shareOnlineProgress} from '../src/app/online-progress.ts';
 import {ask, floorPath, responsePath, setFloor} from '../src/app/question-floor.ts';
 import {bankPath, ratingOptions} from '../src/app/activity-content.ts';
 import {
@@ -117,6 +119,109 @@ test('only the configured Google account can confirm ownership under oOoInterAct
   await assertFails(get(ref(student, base + '/ownerUid')));
   await assertFails(get(ref(visitor, base + '/ownerUid')));
   await assertFails(get(ref(publicDb, base + '/ownerUid')));
+});
+
+async function waitUntil(check) {
+  const until = Date.now() + 5000;
+  while (!await check()) {
+    if (Date.now() > until) throw new Error('Timed out waiting for ' + check);
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+}
+
+test('analytics sync between separate teacher connections, stop, reconnect and reject delayed frames', async t => {
+  const item = {id:'ce64'.repeat(8),token:'de64'.repeat(8),title:'Analytics',mode:'visitor'};
+  await open(owner,item);
+  await join(visitor,item,'visitor');
+  const path = roomPath(item) + '/analysisProjection';
+  const desk = new AnalysisLink(), screen = new AnalysisLink();
+  const projector = env.authenticatedContext('teacher',google(ownerEmail)).database();
+  const frame = {index:0,total:2,slide:{title:'分析',scope:'全部',metrics:[],panels:[]}};
+  const state = ref(owner,path);
+  desk.connect(owner,item.id);
+  screen.connect(projector,item.id);
+  t.after(() => {desk.close(); screen.close();});
+  await waitUntil(() => desk.available() && screen.available());
+  await desk.present(frame);
+  await waitUntil(() => screen.active());
+  assert.deepEqual(screen.frame(),frame);
+  const first = (await get(state)).child('run').val();
+  await assertFails(get(ref(visitor,path)));
+  await assertFails(get(ref(publicDb,path+'/'+first)));
+  await assertFails(remove(ref(visitor,path+'/'+first)));
+  await assertFails(set(ref(student,path+'/'+first+'/target'),1));
+  screen.turn(1);
+  await waitUntil(() => desk.index() === 1);
+  desk.show({...frame,index:1});
+  await waitUntil(() => screen.frame()?.index === 1);
+  screen.connect(projector,item.id);
+  await waitUntil(() => screen.frame()?.index === 1);
+  screen.stop();
+  await waitUntil(() => desk.waiting() && !desk.active());
+  desk.show(frame);
+  await assertFails(set(ref(owner,path+'/'+first+'/frame'),JSON.stringify(frame)));
+  screen.connect(projector,item.id);
+  await waitUntil(() => screen.waiting());
+  await desk.present(frame);
+  await waitUntil(() => screen.active());
+  await remove(ref(owner,path+'/'+first));
+  assert.ok(screen.active());
+  await replaceRoomDisplay(owner,item.id);
+  await waitUntil(() => !screen.waiting() && !screen.active());
+  assert.equal((await get(state)).exists(),false);
+  await screen.present(frame);
+  await waitUntil(() => desk.active());
+  goOffline(projector);
+  await waitUntil(() => !desk.active() && desk.waiting());
+});
+
+test('live progress counts online members with replies once and never shares the seat map', async t => {
+  const item = {id:'ce65'.repeat(8),token:'de65'.repeat(8),title:'Progress',mode:'visitor'};
+  const id = 'ab'.repeat(16), room = roomPath(item);
+  const peer = env.authenticatedContext('peer2',provider('anonymous')).database();
+  await open(owner,item);
+  await join(visitor,item,'visitor');
+  await join(peer,item,'peer2');
+  const errors = [];
+  const seat = '45'.repeat(16), other = '46'.repeat(16);
+  await bindPresenceKey(visitor,item,'visitor',seat);
+  await bindPresenceKey(peer,item,'peer2',other);
+  const connection = (db, key, c) => ref(db,room+'/onlineSeats/'+key+'/'+c.repeat(20));
+  await set(connection(visitor,seat,'a'),true);
+  await set(connection(visitor,seat,'b'),true);
+  await set(connection(peer,other,'c'),true);
+  await saveRoomDraft(owner,item.id,{order:0,question:{kind:'poll',prompt:'Ready?',options:{a:'A',b:'B'},seconds:0}},id);
+  await update(ref(owner,room+'/state'),{phase:'active',startedAt:serverTimestamp()});
+  await publishActivity(owner,item.id,id);
+  const round = (await get(ref(owner,room+'/published/'+id))).val();
+  await setProgressVisibility(owner,item.id,{submissions:true,optionCounts:false});
+  const stop = shareOnlineProgress(owner,item.id,id,e => errors.push(e));
+  t.after(stop);
+  const path = room+'/onlineProgress/'+id;
+  const expect = async (count,total) => {
+    await waitUntil(async () => {
+      const value = (await get(ref(visitor,path))).val();
+      return value?.count === count && value?.total === total;
+    });
+    assert.deepEqual((await get(ref(visitor,path))).val(),{count,total});
+  };
+  await expect(0,2);
+  await assertFails(set(ref(visitor,path),{count:1,total:2}));
+  await assertFails(set(ref(owner,path),{count:3,total:2}));
+  await assertFails(get(ref(visitor,room+'/onlineSeats')));
+  await assertFails(get(ref(visitor,room+'/optionCounts/'+id)));
+  await submitActivityResponse(visitor,item.id,id,'visitor','b',round,null);
+  await expect(1,2);
+  await remove(connection(visitor,seat,'a'));
+  await expect(1,2);
+  await remove(connection(visitor,seat,'b'));
+  await expect(0,1);
+  await set(connection(visitor,seat,'d'),true);
+  await expect(1,2);
+  await setProgressVisibility(owner,item.id,{submissions:false,optionCounts:true});
+  await assertFails(get(ref(visitor,path)));
+  assert.equal((await get(ref(visitor,room+'/optionCounts/'+id+'/'+id+'/b'))).val(),1);
+  assert.deepEqual(errors,[]);
 });
 
 test('only the owner can project the current invite until it expires or a new question starts', async () => {
@@ -877,12 +982,18 @@ test('timed text and image multi-select rounds lock submissions and rank fractio
     return {entry,points};
   };
   const a = await send(first,'["1,2,3,5"]',0);
+  assert.equal(await read('quizReports/visitor'),null);
   assert.ok(a.points>0 && a.points<250);
   assert.equal(a.entry.streak,0);
   const b = await send(second,'["1,2,3,4"]',a.entry.score);
   assert.deepEqual([b.points,b.entry.streak],[500,1]);
   const c = await send(last,'b',b.entry.score);
   assert.equal(c.entry.streak,2);
+  const report = await read('quizReports/visitor/'+id);
+  assert.equal(report.score,c.entry.score);
+  assert.deepEqual(report.rounds,{[first]:1,[second]:2,[last]:3});
+  assert.equal(report.finalId,last);
+  assert.equal(report.title,group.title);
 });
 
 test('only an automatic quiz reaching its deadline projects the final ranking without a teacher click',async()=>{
@@ -892,6 +1003,8 @@ test('only an automatic quiz reaching its deadline projects the final ranking wi
   const rank=ref(owner,path+'/speedLeaderboard');
   await open(owner,item);
   await join(visitor,item,'visitor');
+  const peer=env.authenticatedContext('peer',provider('anonymous')).database();
+  await join(peer,item,'peer');
   await update(ref(owner,path+'/state'),{phase:'active',startedAt:serverTimestamp()});
   const cases=[
     {settings:{autoAdvance:false},timed:false},
@@ -910,9 +1023,24 @@ test('only an automatic quiz reaching its deadline projects the final ranking wi
     const round=ref(owner,path+'/published/'+key);
     const opened=(await get(round)).val();
     await submitActivityResponse(visitor,item.id,key,'visitor','a',opened,null);
+    await submitActivityResponse(peer,item.id,key,'peer','b',opened,null);
+    const own=ref(visitor,path+'/quizReports/visitor/'+id);
+    const personal=ref(owner,path+'/quizReports/visitor/'+id);
+    await assertFails(set(personal,{title:quiz.title,finalId:key,closedAt:1,rounds:{[key]:1},players:0}));
     if(timed) await new Promise(resolve=>setTimeout(resolve,1050));
     await closeActivity(owner,item.id,key,timed ? opened.openedAt+1000 : undefined);
     await publishSpeedLeaderboard(owner,item.id,key,true);
+    const report=(await get(own)).val();
+    assert.equal(report.finalId,key);
+    assert.equal(report.players,settings.mode==='none' ? 0 : 2);
+    assert.equal(report.rank,settings.mode==='none' ? undefined : 1);
+    const other=(await get(ref(peer,path+'/quizReports/peer/'+id))).val();
+    assert.equal(other.rank,settings.mode==='none' ? undefined : 2);
+    assert.equal(other.score,settings.mode==='none' ? undefined : 0);
+    await assertFails(get(ref(peer,path+'/quizReports/visitor/'+id)));
+    await assertFails(get(ref(visitor,path+'/quizReports')));
+    await assertFails(set(own,report));
+    await assertFails(update(personal,{correct:'a'}));
     if(settings.frequency==='off' || settings.mode==='none'){
       assert.equal((await get(rank)).exists(),false);
       continue;
@@ -932,9 +1060,19 @@ test('only an automatic quiz reaching its deadline projects the final ranking wi
     assert.equal(board.ceremony,settings.ceremony===false ? undefined : true);
     assert.equal(board.entries[0].rank,1);
     await assertFails(get(ref(visitor,path+'/speedLeaderboard')));
+    await hideSpeedLeaderboard(owner,item.id,{...board,cutoff:board.cutoff-1});
+    assert.deepEqual((await get(rank)).val(),board);
     await hideSpeedLeaderboard(owner,item.id,board);
     await publishSpeedLeaderboard(owner,item.id,key,true);
     assert.equal((await get(rank)).exists(),false);
+    assert.equal(resultDisplayEnded((await get(round)).val()),true);
+    assert.deepEqual((await get(own)).val(),report);
+    await publishActivityResult(owner,item.id,key,true,true);
+    assert.equal(resultDisplayEnded((await get(round)).val()),false);
+    assert.equal((await get(round)).child('result/correct').val(),'a');
+    await publishSpeedLeaderboard(owner,item.id,key);
+    await hideSpeedLeaderboard(owner,item.id,(await get(rank)).val());
+    assert.equal(resultDisplayEnded((await get(round)).val()),true);
   }
 });
 

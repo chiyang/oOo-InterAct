@@ -1,5 +1,7 @@
 import {watchAnswer, type SharedAnswer} from './ai-answer';
 import {AskQuestion} from './ask-question';
+import {watchOnlineProgress, type OnlineProgress} from './online-progress';
+import {MyQuizReports} from './my-quiz-reports';
 import {watchFloor,type QuestionFloor} from './question-floor';
 import {DrivePicture} from './drive-picture';
 import {roomPath} from './rooms';
@@ -18,7 +20,7 @@ import {FormsModule} from '@angular/forms';
 import {activityLabels, displayOptions, ratingMaximum, ratingUnit, type ActivityKind} from './activity-content';
 import {
   addSharedOption, hasOptionSpace, activityClock, activityQuestions, activityStartedAt, questionResponse, replyDenialMessage, resultDisplayEnded, reviseActivityForm, secondsRemaining, submitActivityResponse, watchCurrentActivityId, watchOwnReply,
-  publishedInOrder, watchOptionCounts, watchOptionVisibility, watchResultVisibility, watchProgressBaseline, watchProgressMemberCount, watchPublishedActivities, watchPublishedActivity, watchResponseCount, watchServerOffset,
+  publishedInOrder, watchOptionCounts, watchOptionVisibility, watchResultVisibility, watchProgressBaseline, watchPublishedActivities, watchPublishedActivity, watchServerOffset,
   gradeLabel, gradePath, needsOtherText, replyDetails, resolveReplay, type QuestionReply, type ResponseExtras, type TeacherGrade,
   type ActivityOptionCounts, type ActivityResponse, type ActivityResult, type PublishedActivity, type Replay
 } from './activity-session';
@@ -33,7 +35,7 @@ function percentage(count: number, total: number): number {
 @Component({
   selector: 'class-pulse-audience-activity',
   host: {'[attr.data-view]':'projection() ? projectionKey() : null'},
-  imports: [AskQuestion, PublishedFeedback, DrawingPreview, DrivePicture, AnswerGallery, FormatResponse, FormsModule, NgTemplateOutlet],
+  imports: [AskQuestion, MyQuizReports, PublishedFeedback, DrawingPreview, DrivePicture, AnswerGallery, FormatResponse, FormsModule, NgTemplateOutlet],
   templateUrl: './audience-activity.html'
 })
 export class AudienceActivityComponent {
@@ -86,16 +88,12 @@ export class AudienceActivityComponent {
   readonly now = signal(Date.now());
   readonly progressBaseline = signal<number | null>(null);
   readonly optionCountsVisible = signal(false);
-  readonly progressMembers = signal<number | null>(null);
-  readonly responseCount = signal<number | null>(null);
+  readonly onlineProgress = signal<OnlineProgress | null>(null);
   readonly optionCounts = signal<ActivityOptionCounts | null>(null);
   readonly progress = computed(() => {
-    const baseline = this.progressBaseline();
-    const members = this.progressMembers();
-    const count = this.responseCount();
-    if (!this.acceptsReply() || !this.activity()?.trackResponses || baseline === null || members === null || count === null) return null;
-    const total = baseline + members;
-    if (!total) return null;
+    const progress = this.onlineProgress();
+    if (!this.acceptsReply() || !this.activity()?.trackResponses || this.progressBaseline() === null || !progress?.total) return null;
+    const {count, total} = progress;
     return {count, total, percent: percentage(count, total)};
   });
   readonly labels = activityLabels;
@@ -396,14 +394,11 @@ export class AudienceActivityComponent {
       onCleanup(() => { stopProgress(); stopOptions(); stopResults(); });
     });
     effect(onCleanup => {
-      this.responseCount.set(null);
-      this.progressMembers.set(null);
+      this.onlineProgress.set(null);
       const id = this.id();
       if (!id || !this.activity()?.trackResponses || this.progressBaseline() === null || !this.acceptsReply()) return;
       const db = this.database(), roomId = this.roomId();
-      const stopResponses = watchResponseCount(db, roomId, id, count => this.responseCount.set(count));
-      const stopMembers = watchProgressMemberCount(db, roomId, count => this.progressMembers.set(count));
-      onCleanup(() => { stopResponses(); stopMembers(); });
+      onCleanup(watchOnlineProgress(db, roomId, id, value => this.onlineProgress.set(value)));
     });
     effect(onCleanup => {
       this.optionCounts.set(null);

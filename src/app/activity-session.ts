@@ -1,5 +1,4 @@
 import {floorPath,sameFloor} from './question-floor';
-import {returnToClass} from './analysis-link';
 import {buildShowcase, type ShowcaseSelection} from './answer-showcase';
 import {parseWordEdits, summarizeFormat, type WordEdits} from './format-summary';
 import {answerProblem, decodeFields, splitSelection} from './question-formats';
@@ -11,7 +10,7 @@ import {
 } from './activity-content';
 import {databaseRoot} from './config';
 import type {SharedAnswer} from './ai-answer';
-import {aiAnswerPath, clearShowcaseChanges, roomMemberCountPath, roomPath, showcasePath, type Member} from './rooms';
+import {aiAnswerPath, analysisPath, clearAnalysisChanges, clearShowcaseChanges, roomPath, showcasePath, type Member} from './rooms';
 import {defaultQuizSettings, quizAdvanceSeconds, quizMaximum, validQuizSettings, type QuizSettings} from './speed-quiz';
 import {isQuizQuestion, type QuizGroup, type QuizGroupRound} from './quiz-group';
 import {isPermissionDenied} from './firebase';
@@ -179,14 +178,6 @@ export function watchProgressBaseline(db: Database, roomId: string, receive: (ba
 
 export function watchOptionVisibility(db: Database, roomId: string, receive: (visible: boolean) => void, error: (reason: Error) => void) {
   return onValue(ref(db, optionVisibilityPath(roomId)), snap => receive(snap.val() === true), error);
-}
-
-export function watchProgressMemberCount(db: Database, roomId: string, receive: (count: number | null) => void) {
-  return onValue(ref(db, roomMemberCountPath(roomId)), snap => receive(snap.val() ?? 0), () => receive(null));
-}
-
-export function watchResponseCount(db: Database, roomId: string, id: string, receive: (count: number | null) => void) {
-  return onValue(ref(db, responseCountPath(roomId, id)), snap => receive(snap.val() ?? 0), () => receive(null));
 }
 
 export function watchOptionCounts(db: Database, roomId: string, id: string, receive: (counts: ActivityOptionCounts | null) => void) {
@@ -385,7 +376,6 @@ async function writeRound(
   } catch (error) {
     if ((await get(ref(db, currentPath(roomId)))).val() !== id) throw error;
   }
-  returnToClass(db,roomId);
 }
 
 // A question from the audience becomes its own ungraded round. No author metadata is copied.
@@ -454,7 +444,6 @@ export async function reopenActivity(db: Database, roomId: string, id: string): 
     const [round, current] = await Promise.all([get(ref(db, path)), get(ref(db, currentPath(roomId)))]);
     if (current.val() !== id || round.hasChild('closedAt') || (round.child('resumedAt').val() ?? 0) <= (previous.resumedAt ?? 0)) throw error;
   }
-  returnToClass(db,roomId);
 }
 
 export async function closeActivity(db: Database, roomId: string, id: string, deadline?: number): Promise<void> {
@@ -471,7 +460,9 @@ export function resultDisplayEnded(round: PublishedActivity): boolean {
 }
 
 // Replace every public display in one write, without closing an open question or deleting results.
-export async function replaceRoomDisplay(db:Database,room:string,answer?:SharedAnswer) {
+export async function replaceRoomDisplay(
+  db: Database, room: string, answer?: SharedAnswer, analysis?: {run: string; frame: string; canPresent: () => boolean}
+) {
   const path=roomPath(room);
   const [changes,phase,current,ranking]=await Promise.all([
     clearShowcaseChanges(db,room),get(ref(db,path+'/state/phase')),
@@ -487,12 +478,16 @@ export async function replaceRoomDisplay(db:Database,room:string,answer?:SharedA
   if (phase.val()==='active' && current.exists()) {
     const roundPath=publishedPath(room,current.val());
     const round:PublishedActivity|null=(await get(ref(db,roundPath))).val();
-    if (round?.closedAt && (round.result || round.formResult) && !resultDisplayEnded(round)) {
+    const final = round?.quizGroup && round.quizGroup.number === round.quizGroup.total && ranking.val() === round.closedAt;
+    if (round?.closedAt && (round.result || round.formResult || final) && !resultDisplayEnded(round)) {
       updates[roundPath+'/hiddenResultForClose']=round.closedAt;
     }
   }
+  if (analysis) {
+    if (!analysis.canPresent()) return;
+    updates[analysisPath(room)] = {run: analysis.run, [analysis.run]: {frame: analysis.frame}};
+  }
   if (Object.keys(updates).length) await update(ref(db),updates);
-  if (answer) returnToClass(db,room);
 }
 
 export async function endResultDisplay(db: Database, roomId: string, id: string, closedAt: number): Promise<void> {
@@ -500,7 +495,6 @@ export async function endResultDisplay(db: Database, roomId: string, id: string,
     ...await clearShowcaseChanges(db, roomId),
     [publishedPath(roomId, id) + '/hiddenResultForClose']: closedAt
   });
-  returnToClass(db,roomId);
 }
 
 export function summarizeReplies(
@@ -552,7 +546,6 @@ export async function endReplay(db: Database, roomId: string) {
   const changes = await clearShowcaseChanges(db,roomId);
   if (changes[roomPath(roomId)+'/feedbackReplay'] === null) {
     await update(ref(db),changes);
-    returnToClass(db,roomId);
   }
 }
 
@@ -638,9 +631,12 @@ async function releaseResult(db: Database, roomId: string, id: string,
   const items = activityQuestions(round, id);
   const changes: Record<string, unknown> = {};
   if (presentation || replay) {
-    const [floor,answer]=await Promise.all([get(ref(db,floorPath(roomId))),get(ref(db,aiAnswerPath(roomId)+'/id'))]);
+    const [floor,answer,analysis]=await Promise.all([
+      get(ref(db,floorPath(roomId))), get(ref(db,aiAnswerPath(roomId)+'/id')), clearAnalysisChanges(db, roomId)
+    ]);
     const asking=floor.val();
     if (answer.exists()) changes[aiAnswerPath(roomId)]=null;
+    Object.assign(changes, analysis);
     const target=replay ?? {round:id,question:presentation!.question,closedAt:presentation!.closedAt};
     if (asking && !sameFloor(asking,target)) changes[floorPath(roomId)]=null;
   }
@@ -686,7 +682,6 @@ async function releaseResult(db: Database, roomId: string, id: string,
       changes[referencePath(roomId,id,round,item.id)]=value;
     }));
     await update(ref(db),{...changes,...keys});
-    returnToClass(db,roomId);
     return;
   }
   const wordPath = roomPath(roomId) + '/wordEdits/' + id;
@@ -738,7 +733,6 @@ async function releaseResult(db: Database, roomId: string, id: string,
   }
   for (const [key, value] of Object.entries(result)) changes[path + '/' + key] = value;
   await update(ref(db), changes);
-  if (presentation) returnToClass(db,roomId);
   // A grade may have landed while the release was in flight.
   await Promise.all([...versions].map(([question,stamps])=>
     refreshPublishedScores(db,roomId,id,question,round.closedAt!,stamps)));

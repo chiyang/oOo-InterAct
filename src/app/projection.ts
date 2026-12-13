@@ -208,7 +208,7 @@ export class ProjectionComponent {
             if (version === generation) this.error.set(errorText(reason));
           };
           const show = async () => {
-            if (!user || !await checkOwner(session.db, user.uid)) throw new Error('請先在同一瀏覽器登入這個房間的管理帳號。');
+            if (!user || !await checkOwner(session.db, user.uid)) throw new Error('請在投影裝置上登入這個房間的管理帳號。');
             if (version !== generation) return;
             const info = await get(ref(session.db, roomPath(roomId) + '/info'));
             if (!info.exists()) throw new Error('找不到這個房間。');

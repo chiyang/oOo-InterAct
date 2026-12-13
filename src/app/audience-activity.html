@@ -9,6 +9,9 @@
 </ng-template>
 
 @let studentId = projection() ? undefined : participantId();
+@if (studentId) {
+  <ooo-my-quiz-reports [database]="database()" [roomId]="roomId()" [uid]="studentId" [currentId]="id()" />
+}
 <ng-template #questionNumber>
   @if (projectionNumber(); as number) { <span class="question-number">{{ number }}.</span> }
 </ng-template>

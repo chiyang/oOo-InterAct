@@ -1,0 +1,44 @@
+@if (selected(); as report) {
+  @if (current() || expanded()) {
+    <section class="quiz-report" aria-label="我的競答成績">
+      <div class="summary">
+        <div role="status" aria-atomic="true">
+          <div class="title">{{ report.title }} · 我的成績</div>
+          @if (report.rank) {
+            <strong>第 {{ report.rank }} 名</strong> <span>／ {{ report.players }} 人</span>
+            <strong>{{ report.score }} 分</strong>
+          } @else {
+            <strong>{{ report.players ? '未列入排名' : '不計分' }}</strong>
+          }
+        </div>
+        <button type="button" class="button secondary" [attr.aria-expanded]="expanded()" (click)="toggle()">
+          {{ expanded() ? '收起明細' : '逐題明細' }}
+        </button>
+      </div>
+      @if (expanded()) {
+        @if (reports().length > 1) {
+          <select aria-label="選擇競答" (change)="selection.set($any($event.target).value)">
+            @for (r of reports(); track r.finalId) {
+              <option [value]="r.finalId" [selected]="r.finalId === report.finalId">{{ r.title }}</option>
+            }
+          </select>
+        }
+        <table aria-label="競答逐題明細">
+          <thead><tr><th scope="col">我的答案</th><th scope="col">正確答案</th><th scope="col">用時</th><th scope="col">得分</th></tr></thead>
+          @for (round of rounds(); track round[0]) {
+            <tbody>
+              @if (rows()[round[0]]; as row) {
+                <tr><th colspan="4" scope="rowgroup">{{ round[1] }}. {{ row.prompt }}</th></tr>
+                <tr><td>{{ row.answer }}</td><td>{{ row.correct }}</td><td>{{ row.seconds === '—' ? row.seconds : row.seconds + ' 秒' }}</td><td>{{ row.points }}</td></tr>
+              } @else {
+                <tr><td colspan="4">{{ round[1] }}. {{ rows()[round[0]] === null ? '無法載入此題' : '載入中…' }}</td></tr>
+              }
+            </tbody>
+          }
+        </table>
+      }
+    </section>
+  } @else {
+    <button type="button" class="text-link history" aria-expanded="false" (click)="toggle()">我的競答成績</button>
+  }
+}

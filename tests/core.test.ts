@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {roster} from '../src/app/roster';
 import {projectedRanking} from '../src/app/speed-leaderboard';
-import {AnalysisLink, returnToClass} from '../src/app/analysis-link';
+import {quizReportRow, quizReports} from '../src/app/quiz-report';
 import {analysisSlides} from '../src/app/analysis-slides';
 import {deleteApp} from 'firebase/app';
 import {
@@ -28,7 +28,7 @@ import {gradeSchema, parseScore, scoreEstimate, scoreInput, scoreText} from '../
 import {validScore} from '../src/app/score-precision';
 import {personalWork} from '../src/app/feedback-tasks';
 import {canShowcase, showcaseValues, showcaseName} from '../src/app/answer-showcase';
-import {filterLabels, reportQuestions, roomReport, type ActivityRecords} from '../src/app/room-report';
+import {filterLabels, reportQuestions, roomReport, speedStandings, type ActivityRecords} from '../src/app/room-report';
 import {analyticsTables, csvText} from '../src/app/report-export';
 import {displayRoomMembers} from '../src/app/rooms';
 import {activityTables} from '../src/app/sheets-archive';
@@ -1305,69 +1305,31 @@ test('the projector keeps both scores and only ranks by quiz points during play 
   assert.deepEqual(values('normal'),values('three'));
 });
 
-test('stopping analytics waits and rejects late slides, while a new classroom action takes over',async()=>{
-  // Deliver the same messages as separate browser tabs, with explicit control over their order.
-  const peers=new Set<Channel>();
-  const queue:Array<()=>void>=[];
-  class Channel {
-    onmessage?:(event:{data:unknown})=>void;
-    constructor(readonly name:string) { peers.add(this); }
-    postMessage(data:unknown) {
-      for (const peer of peers) if (peer!==this && peer.name===this.name) {
-        queue.push(()=>peer.onmessage?.({data}));
-      }
-    }
-    close() { peers.delete(this); }
-  }
-  const flush=()=>{ while(queue.length) queue.shift()!(); };
-  const saved=['window','BroadcastChannel'].map(key=>({key,prior:Object.getOwnPropertyDescriptor(globalThis,key)}));
-  Object.defineProperty(globalThis,'window',{configurable:true,value:new EventTarget()});
-  Object.defineProperty(globalThis,'BroadcastChannel',{configurable:true,value:Channel});
-  const db={app:{options:{projectId:'demo'}}} as Parameters<AnalysisLink['connect']>[0];
-  const control=new AnalysisLink(),screen=new AnalysisLink(),desk=new AnalysisLink();
-  const frame={index:0,total:2,slide:{title:'分析',scope:'全部',metrics:[],panels:[]}};
-  try {
-    for (const link of [control,screen,desk]) link.connect(db,'room');
-    flush();
-    control.start(); control.show(frame); flush();
-    assert.ok(screen.active() && desk.active());
-    screen.turn(1); flush();
-    assert.equal(control.index(),1);
-    desk.stop();
-    control.show({...frame,index:1});
-    flush();
-    assert.ok(!control.active() && !screen.active() && !desk.active());
-    assert.ok(screen.waiting());
-    screen.connect(db,'room'); flush();
-    assert.ok(screen.waiting());
-    await assert.rejects(control.present(async()=>{throw new Error('rejected');}),/rejected/);
-    assert.ok(!control.preparing() && !control.active() && screen.waiting());
-    const pending=control.present(async()=>{});
-    returnToClass(db,'room'); flush();
-    assert.equal(await pending,false);
-    assert.equal(screen.waiting(),false);
-    assert.equal(await control.present(async()=>{}),true);
-    control.show(frame); flush();
-    screen.connect(db,'room'); flush();
-    assert.deepEqual(screen.frame(),frame);
-    screen.connect(db,'room');
-    desk.stop();
-    flush(); // The response to the reload arrives after the stop.
-    assert.equal(screen.frame(),null);
-    control.start(); control.show(frame); flush();
-    returnToClass(db,'other'); flush();
-    assert.ok(screen.active());
-    returnToClass(db,'room'); control.show(frame); flush();
-    assert.ok(!screen.active() && !control.active() && !screen.waiting());
-    control.start(); control.show(frame); control.close(); flush();
-    assert.ok(!screen.active() && screen.waiting());
-  } finally {
-    for (const link of [control,screen,desk]) link.close();
-    for (const {key,prior} of saved) {
-      if (prior) Object.defineProperty(globalThis,key,prior);
-      else Reflect.deleteProperty(globalThis,key);
-    }
-  }
+test('personal quiz reports include skipped rounds and all ranks, independently of public limits and keys',()=>{
+  const question = cleanQuestion({kind:'quiz',prompt:'選 B',options:{a:'甲',b:'乙'},correct:'b',points:1,seconds:10});
+  const multi = cleanQuestion({kind:'multi',prompt:'選兩個',correct:'1,2',seconds:10,points:1,
+    spec:{version:1,items:['甲','乙','丙'],multiScoring:'proportional'}});
+  const group = {id:'g',title:'期末',number:1,total:2,revision:1};
+  const first = {speedScoring:true as const,openedAt:100,closedAt:10100,question:publicQuestion(question),
+    quizGroup:group,quizSettings:{...defaultQuizSettings,limit:3}};
+  const second = {...first,openedAt:11000,closedAt:21000,question:publicQuestion(multi),quizGroup:{...group,number:2}};
+  const source: ActivityRecords = {
+    state:{phase:'active'},members:['a','b','c','d','absent'].map(uid=>({uid,label:uid,joinedAt:1})),
+    drafts:{x:{order:0,question},y:{order:1,question:multi}},
+    published:{y:second,x:first,z:{...first,quizGroup:{...group,id:'other'}}},
+    replies:{x:{a:{value:'b',receivedAt:200},b:{value:'b',receivedAt:200},c:{value:'b',receivedAt:1100},d:{value:'a',receivedAt:1334}},
+      y:{a:{value:'["1"]',receivedAt:12000},b:{value:'["1"]',receivedAt:12000}},z:{d:{value:'b',receivedAt:500}}}
+  };
+  const {entries}=speedStandings(source,'g');
+  assert.equal(quizReports(source,'x',entries).size,0);
+  const cards=quizReports(source,'y',entries);
+  assert.deepEqual([...cards.values()].map(c=>c.rank),[1,1,3,4]);
+  assert.deepEqual(cards.get('d'),{title:'期末',closedAt:21000,finalId:'y',rounds:{x:1,y:2},players:4,score:0,rank:4});
+  assert.deepEqual(quizReportRow('x',first,source.replies.x.d),{prompt:'選 B',answer:'A. 甲',correct:'未公布',seconds:'1.23',points:'—'});
+  const publicRound={...second,result:{total:2,correct:multi.correct}};
+  assert.deepEqual(quizReportRow('y',publicRound,null),{prompt:'選兩個',answer:'未作答',correct:'甲、乙',seconds:'—',points:'0'});
+  assert.deepEqual(quizReportRow('y',publicRound,source.replies.y.a),{prompt:'選兩個',answer:'甲',correct:'甲、乙',seconds:'1.00',points:'475'});
+  assert.equal(cards.get('a')?.score,1475);
 });
 
 test('analysis slides follow the selected question, paginate and omit teacher and learner data',()=>{

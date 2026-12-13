@@ -30,6 +30,9 @@
         },
         "v0009_73171b43ca6164b8": {
           ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid"
+        },
+        "v0010_85bd4bfdca5f7aaa": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid"
         }
       },
       "capabilities": {
@@ -1010,8 +1013,8 @@
                 ".validate": "newData.isNumber() && (newData.val() === data.val() || newData.val() === now)"
               },
               "hiddenResultForClose": {
-                ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid && ((!newData.exists() && data.exists()) || (data.parent().parent().parent().child('state/phase').val() === 'active' && data.parent().parent().parent().child('currentActivityId').val() === $activity && (data.parent().hasChild('result') || data.parent().hasChild('formResult'))))",
-                ".validate": "newData.isNumber() && newData.val() === newData.parent().child('closedAt').val() && (newData.parent().hasChild('result') || newData.parent().hasChild('formResult'))"
+                ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid && ((!newData.exists() && data.exists()) || (data.parent().parent().parent().child('state/phase').val() === 'active' && data.parent().parent().parent().child('currentActivityId').val() === $activity && (data.parent().hasChild('result') || data.parent().hasChild('formResult') || (newData.parent().hasChild('quizGroup') && newData.parent().child('quizGroup/number').val() === newData.parent().child('quizGroup/total').val() && data.parent().parent().parent().child('speedLeaderboard/activityId').val() === $activity && data.parent().parent().parent().child('speedLeaderboard/groupFinal').val() === true && !newData.parent().parent().parent().hasChild('speedLeaderboard')))))",
+                ".validate": "newData.isNumber() && newData.val() === newData.parent().child('closedAt').val() && (newData.parent().hasChild('result') || newData.parent().hasChild('formResult') || (newData.parent().hasChild('quizGroup') && newData.parent().child('quizGroup/number').val() === newData.parent().child('quizGroup/total').val()))"
               },
               "closedAt": {
                 ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid && ((root.child('oOoInterAct/rooms').child($room).child('currentActivityId').val() === $activity && root.child('oOoInterAct/rooms').child($room).child('published').child($activity).exists() && !data.exists() && (newData.val() === now || (data.parent().child('speedScoring').val() === true && data.parent().parent().parent().child('state/phase').val() === 'active' && newData.val() === (data.parent().child('openedAt').val() + data.parent().child('question/seconds').val() * 1000) && now >= newData.val()) || (root.child('oOoInterAct').child('rooms').child($room).child('state/phase').val() === 'ended' && newData.parent().parent().parent().child('state/phase').val() === 'active' && newData.parent().parent().parent().child('state/resumedAt').val() === now && newData.val() === root.child('oOoInterAct').child('rooms').child($room).child('state/endedAt').val()))) || (!newData.exists() && (root.child('oOoInterAct/rooms').child($room).child('state/phase').val() === 'active' && (!root.child('oOoInterAct/rooms').child($room).child('currentActivityId').exists() || root.child('oOoInterAct/rooms').child($room).child('published').child(root.child('oOoInterAct/rooms').child($room).child('currentActivityId').val()).hasChild('closedAt')) && root.child('oOoInterAct/rooms').child($room).child('published').child($activity).hasChild('closedAt') && newData.parent().parent().parent().child('currentActivityId').val() === $activity && newData.parent().child('resumedAt').val() === now && newData.parent().child('resumedAt').val() >= root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('closedAt').val() && !newData.parent().hasChild('closedAt') && !newData.parent().hasChild('result') && !newData.parent().hasChild('formResult'))))",
@@ -2351,6 +2354,76 @@
                 "$other": {
                   ".validate": false
                 }
+              }
+            }
+          },
+          "quizReports": {
+            "$uid": {
+              ".read": "auth != null && auth.uid === $uid && root.child('oOoInterAct/rooms').child($room).child('members').child(auth.uid).exists()",
+              "$group": {
+                ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid && root.child('oOoInterAct/rooms').child($room).child('members').child($uid).exists() && $group.matches(/^[a-f0-9]{32}$/)",
+                ".validate": "newData.hasChildren(['title','finalId','closedAt','rounds','players']) && newData.hasChild('rank') === newData.hasChild('score') && root.child('oOoInterAct/rooms').child($room).child('published').child(newData.child('finalId').val()).child('quizGroup/id').val() === $group && root.child('oOoInterAct/rooms').child($room).child('published').child(newData.child('finalId').val()).child('quizGroup/number').val() === root.child('oOoInterAct/rooms').child($room).child('published').child(newData.child('finalId').val()).child('quizGroup/total').val() && newData.child('title').val() === root.child('oOoInterAct/rooms').child($room).child('published').child(newData.child('finalId').val()).child('quizGroup/title').val() && newData.child('closedAt').val() === (root.child('oOoInterAct/rooms').child($room).child('published').child(newData.child('finalId').val()).hasChild('closedAt') ? root.child('oOoInterAct/rooms').child($room).child('published').child(newData.child('finalId').val()).child('closedAt').val() : root.child('oOoInterAct/rooms').child($room).child('state/endedAt').val()) && newData.child('rounds').hasChild(newData.child('finalId').val())",
+                "title": {
+                  ".validate": "newData.isString()"
+                },
+                "finalId": {
+                  ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+                },
+                "closedAt": {
+                  ".validate": "newData.isNumber()"
+                },
+                "rounds": {
+                  "$activity": {
+                    ".validate": "newData.isNumber() && root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('quizGroup/id').val() === $group && root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('quizGroup/number').val() === newData.val()"
+                  }
+                },
+                "players": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+                },
+                "rank": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= newData.parent().child('players').val()"
+                },
+                "score": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 120000"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            }
+          },
+          "onlineProgress": {
+            "$activity": {
+              ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid || (auth != null && root.child('oOoInterAct/rooms').child($room).child('members').child(auth.uid).exists() && root.child('oOoInterAct/rooms').child($room).child('progressMemberBaseline').isNumber() && root.child('oOoInterAct/rooms').child($room).child('state/phase').val() === 'active' && root.child('oOoInterAct/rooms').child($room).child('currentActivityId').val() === $activity && root.child('oOoInterAct/rooms').child($room).child('published').child($activity).hasChild('trackResponses') && !root.child('oOoInterAct/rooms').child($room).child('published').child($activity).hasChild('closedAt') && ((root.child('oOoInterAct/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('question/seconds').val()) === 0 || now < (root.child('oOoInterAct/rooms').child($room).child('published').child($activity).hasChild('resumedAt') ? root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('resumedAt').val() : root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('openedAt').val()) + (root.child('oOoInterAct/rooms').child($room).child('published').child($activity).hasChild('form') ? root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('form/seconds').val() : root.child('oOoInterAct/rooms').child($room).child('published').child($activity).child('question/seconds').val()) * 1000))",
+              ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid && root.child('oOoInterAct/rooms').child($room).exists() && root.child('oOoInterAct/rooms').child($room).child('currentActivityId').val() === $activity && root.child('oOoInterAct/rooms').child($room).child('state/phase').val() === 'active' && root.child('oOoInterAct/rooms').child($room).child('progressMemberBaseline').isNumber() && root.child('oOoInterAct/rooms').child($room).child('published').child($activity).hasChild('trackResponses') && !root.child('oOoInterAct/rooms').child($room).child('published').child($activity).hasChild('closedAt')",
+              ".validate": "newData.hasChildren(['count','total']) && newData.child('count').val() <= newData.child('total').val()",
+              "count": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+              },
+              "total": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "analysisProjection": {
+            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid && root.child('oOoInterAct/rooms').child($room).exists()",
+            ".validate": "newData.hasChild('run')",
+            "run": {
+              ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+            },
+            "$run": {
+              ".validate": "newData.parent().child('run').val() === $run && newData.hasChild('frame') && (data.exists() || data.parent().child('run').val() !== $run)",
+              "frame": {
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100000"
+              },
+              "target": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+              },
+              "$other": {
+                ".validate": false
               }
             }
           }

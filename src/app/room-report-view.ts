@@ -142,6 +142,11 @@ export class RoomReportComponent {
       this.allowVisitorNames() && this.analysis.showVisitorNames() ? this.records() : null);
   });
 
+  readonly firstFrame = computed(() => {
+    const slides = this.slides();
+    return slides.length ? {slide: slides[0], index: 0, total: slides.length} : null;
+  });
+
   constructor() {
     effect(()=>{
       // A new selection starts at page one. Live changes to the counts keep the current page.

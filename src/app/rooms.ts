@@ -1,4 +1,5 @@
 import type {DisplayOptions} from './result-display';
+import type {QuizReport} from './quiz-report';
 import type {User} from 'firebase/auth';
 import {bankPath, copySetDrafts, type RoomDrafts} from './activity-content';
 import type {ActivityResponses, PublishedActivities, Replay, TeacherGrades} from './activity-session';
@@ -79,6 +80,11 @@ export interface SheetArchive {
 }
 
 export const roomPath = (id: string) => databaseRoot + '/rooms/' + id;
+export const analysisPath = (room: string) => roomPath(room) + '/analysisProjection';
+export async function clearAnalysisChanges(db: Database, room: string) {
+  const path = analysisPath(room);
+  return (await get(ref(db, path + '/run'))).exists() ? {[path]: null} : {};
+}
 export const showcasePath = (id: string) => roomPath(id) + '/answerShowcase';
 export const aiAnswerPath=(room:string)=>roomPath(room)+'/aiAnswer';
 const rosterPath=(room:string)=>roomPath(room)+'/projectRoster';
@@ -105,11 +111,11 @@ export async function clearShowcaseChanges(db: Database, room: string, resetRost
   const replay = roomPath(room) + '/feedbackReplay';
   const qr = projectedQrPath(room);
   const floor=roomPath(room)+'/questionFloor';
-  const [display,review,invite,asking,roster,answer] = await Promise.all([
+  const [display,review,invite,asking,roster,answer,analysis] = await Promise.all([
     get(ref(db,path + '/id')),get(ref(db,replay)),get(ref(db,qr)),get(ref(db,floor)),resetRoster ? get(ref(db,rosterPath(room))) : null,
-    get(ref(db,aiAnswerPath(room)+'/id'))
+    get(ref(db,aiAnswerPath(room)+'/id')), clearAnalysisChanges(db,room)
   ]);
-  return {...(display.exists() ? {[path]:null} : {}), ...(review.exists() ? {[replay]:null} : {}),
+  return {...analysis, ...(display.exists() ? {[path]:null} : {}), ...(review.exists() ? {[replay]:null} : {}),
     ...(invite.exists() ? {[qr]:null} : {}), ...(asking.exists() ? {[floor]:null} : {}),
     ...(answer.exists() ? {[aiAnswerPath(room)]:null} : {}), ...(roster?.exists() ? {[rosterPath(room)]:null} : {})};
 }
@@ -408,6 +414,7 @@ function roomSnapshot(snap: import('firebase/database').DataSnapshot) {
     ...(room.teacherGrades ? {teacherGrades: room.teacherGrades as Record<string, TeacherGrades>} : {}),
     ...(room.speedGrades ? {speedGrades: room.speedGrades as Record<string, Record<string, number>>} : {}),
     speedAutoFor: (room.speedAutoFor ?? null) as string | null,
+    quizReports: (room.quizReports ?? {}) as Record<string, Record<string, QuizReport>>,
     sheetArchive: (room.sheetArchive ?? null) as SheetArchive | null,
     replay: room.feedbackReplay as Replay | undefined,
     resultDisplay: room.resultDisplay as DisplayOptions | undefined,
@@ -429,7 +436,7 @@ export function watchRoomSnapshot(
 }
 
 export async function readRoomRecords(db: Database, id: string) {
-  const {currentActivityId, sheetArchive, speedAutoFor, ...records} = await readRoomSnapshot(db, id);
+  const {currentActivityId, sheetArchive, speedAutoFor, quizReports, ...records} = await readRoomSnapshot(db, id);
   if (records.state.phase !== 'ended') throw new Error('請先結束房間。');
   return records;
 }

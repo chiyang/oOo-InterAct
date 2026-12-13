@@ -29,6 +29,7 @@
     }
   </div>
   @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+  @if (analysis.error()) { <p class="notice error" role="alert">{{ analysis.error() }}</p> }
   @if (context(); as room) {
     <div class="projection-content" [class.with-roster]="rosterVisible()">
       @if (analysis.frame(); as frame) {

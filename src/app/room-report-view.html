@@ -11,7 +11,7 @@
     @if (analysis.available()) {
       <div class="actions">
         @if (db) {
-          <ooo-analysis-toggle [link]="analysis" [database]="db" [room]="roomId()" [disabled]="roomBusy() || busy() || !connected()" />
+          <ooo-analysis-toggle [link]="analysis" [first]="firstFrame()" [disabled]="roomBusy() || busy() || !connected()" />
         }
         <ooo-analysis-controls [link]="analysis" />
         @if (allowVisitorNames() && (!analysis.active() || analysis.sending())) {

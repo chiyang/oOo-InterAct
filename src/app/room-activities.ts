@@ -1,4 +1,5 @@
 import {watchDisplayChanges} from './analysis-link';
+import {shareOnlineProgress} from './online-progress';
 import {answerHistoryPath, changeSharedAnswer, watchAnswer, type SavedAnswer, type SharedAnswer} from './ai-answer';
 import {ReferenceToggle,ReferenceChoices} from './reference-toggle';
 import {questionsPath,sameFloor,setFloor,watchFloor,type QuestionFloor,type AudienceQuestions} from './question-floor';
@@ -420,6 +421,13 @@ export class RoomActivitiesComponent {
       if (this.phase() === 'active') {
         onCleanup(watchShowcase(this.database(),this.roomId(),true,display=>this.activeShowcase.set(display)));
       }
+    });
+    effect(onCleanup => {
+      const id = this.currentId(), current = this.current();
+      if (!id || !current?.trackResponses || current.closedAt || this.phase() !== 'active' || !this.connected()) return;
+      onCleanup(shareOnlineProgress(this.database(), this.roomId(), id, error => {
+        if (this.currentId() === id && !this.current()?.closedAt) this.report(error);
+      }));
     });
     // Only the room owner aggregates structured replies. Clients receive counts, never peers' answers.
     effect(onCleanup => {
