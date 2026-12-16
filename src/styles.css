@@ -643,6 +643,7 @@ class-pulse-online-count:empty { display: none; }
 .student-panel > :is(.notice, .muted, .lead, .button, form), .student-panel .audience-waiting { margin-top: 10px; }
 .student-panel :is(.speed-leaderboard, .audience-activity) { margin-top: 10px; padding-top: 10px; }
 .footer { border-top: 1px solid var(--line); color: var(--muted); padding-block: 19px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .82rem; }
+.footer-credit { white-space: nowrap; }
 .footer-program { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 @media (max-width: 740px) {
   .site-width { width: calc(100% - 32px); }
