@@ -1,6 +1,6 @@
 import {RoomReportComponent,type ReportPanel} from './room-report-view';
 import {AnalysisLink} from './analysis-link';
-import {AnalysisControls} from './analysis-display';
+import {ProjectionSurface} from './projection-surface';
 import {DatePipe, Location} from '@angular/common';
 import {afterNextRender, effect, Component, computed, forwardRef, DestroyRef, inject, Injector, signal, viewChild, type ElementRef} from '@angular/core';
 import {FormsModule} from '@angular/forms';
@@ -75,11 +75,12 @@ import {
     {provide: IMAGE_STORE, useExisting: forwardRef(() => TeacherComponent)},
     {provide: SCORE_STORE, useExisting: forwardRef(() => TeacherComponent)}
   ],
-  imports: [RoomReportComponent, AnalysisControls, FormsModule, DatePipe, RouterLink, QuestionLibraryComponent, RoomActivitiesComponent, RoomDisplaySettings, RoomListComponent, RulesCopy, ScoreStatus, AITasks, GoogleAuthorization],
+  imports: [RoomReportComponent, ProjectionSurface, FormsModule, DatePipe, RouterLink, QuestionLibraryComponent, RoomActivitiesComponent, RoomDisplaySettings, RoomListComponent, RulesCopy, ScoreStatus, AITasks, GoogleAuthorization],
   templateUrl: './teacher.html'
 })
 export class TeacherComponent {
   readonly analysis=new AnalysisLink();
+  readonly previewOpen = signal(false);
   readonly reportPanel=signal<ReportPanel|null>(null);
 
   toggleReport() {
@@ -616,6 +617,7 @@ export class TeacherComponent {
   }
 
   private clearRoom(): void {
+    this.previewOpen.set(false);
     for (const stop of this.stopRoom.splice(0)) stop();
     clearTimeout(this.inviteTimer);
     this.reportPanel.set(null);

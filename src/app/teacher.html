@@ -93,7 +93,7 @@
             <ol>
               <li>用同一帳號開啟 <a href="https://console.firebase.google.com/" target="_blank" rel="noopener noreferrer">Firebase Console</a>，按「建立專案」，在頁面底部選 <strong>Add Firebase to Google Cloud project</strong>。核對專案 ID，按 <strong>Open project</strong> 並接受條款。使用免費額度時，請維持 <strong>Spark</strong>，不連結 Cloud Billing 帳單帳戶。</li>
               <li>開啟 <strong>Realtime Database → Create Database</strong>，選擇資料庫位置及 <strong>Locked mode（鎖定模式）</strong>，按「啟用」。</li>
-              <li>回到「專案總覽」，選 <strong>新增應用程式 → 網頁（&lt;/&gt;）</strong>，輸入暱稱（例如 oOo InterAct）並註冊。使用 GitHub Pages 時可略過 Firebase Hosting 與 SDK 安裝說明。</li>
+              <li>回到「專案總覽」，選 <strong>新增應用程式 → 網頁（&lt;/&gt;）</strong>，輸入暱稱（例如 The oOo InterAct Project）並註冊。使用 GitHub Pages 時可略過 Firebase Hosting 與 SDK 安裝說明。</li>
             </ol>
           </details>
         </li>
@@ -299,6 +299,8 @@
               </button>
             }
             <div class="actions room-projection" role="group" aria-label="投影">
+              <button type="button" class="button secondary" [attr.aria-expanded]="previewOpen()"
+                (click)="previewOpen.set(!previewOpen())">{{ previewOpen() ? '收起預覽' : '投影預覽' }}</button>
               <a class="button subtle" [routerLink]="['/present']" [queryParams]="{room: room.id}" target="_blank" rel="noopener noreferrer">投影畫面 ↗</a>
               <button type="button" class="button" [class.primary]="rosterVisible()" [class.secondary]="!rosterVisible()"
                 [disabled]="!!busy() || !connected()" [attr.aria-pressed]="rosterVisible()" (click)="toggleRoster()">
@@ -323,8 +325,12 @@
               }
             </div>
           </div>
-          @if (!reportPanel() && analysis.frame()) {
-            <ooo-analysis-controls [link]="analysis" />
+          @if (previewOpen() && !roomListOpen() && !libraryOpen() && roomListWorkspace(); as workspace) {
+            @defer (on immediate) {
+              <ooo-projection-surface [embedded]="true" [database]="workspace.db" [roomId]="room.id" [title]="room.info.title"
+                [state]="current" [analysis]="analysis" [rosterVisible]="rosterVisible()" (rosterToggle)="toggleRoster()"
+                [qr]="qrOnScreen() ? qr() : ''" />
+            } @loading { <p class="muted">載入投影預覽中…</p> }
           }
           @if (reportPanel(); as panel) {
             @defer (on immediate) {

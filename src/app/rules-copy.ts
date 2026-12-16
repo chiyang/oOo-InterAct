@@ -11,7 +11,7 @@ import databaseRules from '../../database.rules.json';
     </div>
     @if (status() === 'error') {
       <p role="alert">請從下方選取規則，手動複製。</p>
-      <textarea aria-label="整份 oOo InterAct 資料庫規則" [value]="rulesText" readonly rows="8" spellcheck="false"></textarea>
+      <textarea aria-label="整份 The oOo InterAct Project 資料庫規則" [value]="rulesText" readonly rows="8" spellcheck="false"></textarea>
     }
   `
 })

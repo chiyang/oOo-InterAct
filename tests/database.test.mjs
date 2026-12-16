@@ -14,13 +14,13 @@ import {
   publishQuizGroupItem, replyDenialMessage, reviseActivityForm, saveQuizGroup, saveRoomDraft, setProgressVisibility, submitActivityResponse
 } from '../src/app/activity-session.ts';
 import {deleteBankQuestion, moveBankQuestion, collectQuestions, addRoomQuestionToBank, bankCategories, saveBankQuestion, saveCategory, saveQuestionSet} from '../src/app/question-bank.ts';
-import {projectRoster, changePhase, checkOwner, createRoom, reopenRoom, setOnlineVisibility, setProjectedQr, trackPresence} from '../src/app/rooms.ts';
+import {deleteRoom, projectionScrollPath, projectRoster, changePhase, checkOwner, createRoom, reopenRoom, setOnlineVisibility, setProjectedQr, trackPresence} from '../src/app/rooms.ts';
 import {changeShowcase, readShowcaseComments, showAnswers} from '../src/app/answer-showcase.ts';
 import {defaultDisplay, displayOptionsFor, replaySelection} from '../src/app/result-display.ts';
 import {planAssessment, planFeedback, runFeedback, reviewFeedback, feedbackAddress, feedbackPath, editResponses, adoptSuggestion} from '../src/app/feedback-tasks.ts';
 import {planScoring, runScoring, reviewPath} from '../src/app/ai-score-run.ts';
 import {teacherGeminiIdentity} from '../src/app/gemini-access.ts';
-import {GeminiUnavailable} from '../src/app/gemini-connection.ts';
+import {GeminiRateLimited, GeminiUnavailable} from '../src/app/gemini-connection.ts';
 import {TeacherGoogle} from '../src/app/teacher-google.ts';
 import {hideSpeedLeaderboard, publishSpeedLeaderboard} from '../src/app/speed-leaderboard.ts';
 import {defaultQuizSettings, speedQuizPoints} from '../src/app/speed-quiz.ts';
@@ -129,6 +129,32 @@ async function waitUntil(check) {
   }
 }
 
+test('projection scroll is scoped to the owner and room, with separate main and roster positions', async () => {
+  const item={id:'ce78'.repeat(8),token:'de78'.repeat(8),title:'Scroll',mode:'visitor'};
+  const path=projectionScrollPath(item.id);
+  const projector=env.authenticatedContext('teacher',google(ownerEmail)).database();
+  const value={view:'q1',ratio:0.6};
+  await assertFails(set(ref(owner,path+'/main'),value));
+  await open(owner,item);
+  await join(visitor,item,'visitor');
+  await assertSucceeds(set(ref(owner,path+'/main'),value));
+  await assertSucceeds(set(ref(projector,path+'/roster'),{view:'roster',ratio:1}));
+  assert.deepEqual((await get(ref(projector,path+'/main'))).val(),value);
+  assert.equal((await get(ref(owner,path+'/roster/ratio'))).val(),1);
+  for (const db of [visitor,student,publicDb]) {
+    await assertFails(get(ref(db,path+'/main')));
+    await assertFails(set(ref(db,path+'/roster'),value));
+  }
+  for (const invalid of [{ratio:0},{...value,ratio:-1},{...value,ratio:1.1},{...value,view:''},{...value,extra:true}]) {
+    await assertFails(set(ref(owner,path+'/main'),invalid));
+  }
+  await assertFails(set(ref(owner,path+'/extra'),value));
+  await assertFails(set(ref(owner,path),1));
+  await deleteRoom(owner,item.id);
+  assert.equal((await get(ref(projector,path))).exists(),false);
+  await assertFails(set(ref(projector,path+'/main'),value));
+});
+
 test('analytics sync between separate teacher connections, stop, reconnect and reject delayed frames', async t => {
   const item = {id:'ce64'.repeat(8),token:'de64'.repeat(8),title:'Analytics',mode:'visitor'};
   await open(owner,item);
@@ -136,7 +162,7 @@ test('analytics sync between separate teacher connections, stop, reconnect and r
   const path = roomPath(item) + '/analysisProjection';
   const desk = new AnalysisLink(), screen = new AnalysisLink();
   const projector = env.authenticatedContext('teacher',google(ownerEmail)).database();
-  const frame = {index:0,total:2,slide:{title:'分析',scope:'全部',metrics:[],panels:[]}};
+  const frame = {view:'overview',slide:{title:'分析',scope:'全部',metrics:[],panels:[]}};
   const state = ref(owner,path);
   desk.connect(owner,item.id);
   screen.connect(projector,item.id);
@@ -149,13 +175,11 @@ test('analytics sync between separate teacher connections, stop, reconnect and r
   await assertFails(get(ref(visitor,path)));
   await assertFails(get(ref(publicDb,path+'/'+first)));
   await assertFails(remove(ref(visitor,path+'/'+first)));
-  await assertFails(set(ref(student,path+'/'+first+'/target'),1));
-  screen.turn(1);
-  await waitUntil(() => desk.index() === 1);
-  desk.show({...frame,index:1});
-  await waitUntil(() => screen.frame()?.index === 1);
+  await assertFails(set(ref(student,path+'/'+first+'/frame'),JSON.stringify(frame)));
+  desk.show({...frame,view:'people'});
+  await waitUntil(() => screen.frame()?.view === 'people');
   screen.connect(projector,item.id);
-  await waitUntil(() => screen.frame()?.index === 1);
+  await waitUntil(() => screen.frame()?.view === 'people');
   screen.stop();
   await waitUntil(() => desk.waiting() && !desk.active());
   desk.show(frame);
@@ -3004,6 +3028,40 @@ test('resume can recover a legacy interrupted class request without retaking a s
   assert.deepEqual((await get(ref(owner,feedbackPath(target,true)+'/individual'))).val(),personal);
   assert.equal((await get(ref(visitor,feedbackAddress(target,'class','all',true)))).child('text').val(),'補做全班點評');
   assert.equal((await planAssessment(owner,target,{action:'resume'})).entries.length,0);
+  await changePhase(owner,target.room,'ended');
+});
+
+test('feedback ignores legacy parallel settings, waits a second and resumes the exact 429 item',async()=>{
+  const {target,runner,request,path}=await feedbackRoom('c9','d9',true,true,1);
+  const choices={classFeedback:true,individualFeedback:true,instructions:''};
+  const resume=()=>planAssessment(owner,target,{action:'resume',choices});
+  const calls=[];
+  const execute=async plan=>{
+    let finished=0;
+    await runFeedback(owner,{...request(plan),parallel:true},{...runner,parallel:true,generate:async input=>{
+      if (finished) assert.ok(performance.now()-finished>=995);
+      calls.push(input.mode==='class'?'class':input.responses);
+      if (calls.length===2 || calls.length===4) throw new GeminiRateLimited();
+      finished=performance.now();
+      return input.mode==='class'?{text:'全班點評'}:{text:'私人評語',evaluation:{score:4,needsReview:false,basis:'依據'}};
+    }});
+  };
+  await assert.rejects(execute(await resume()),GeminiRateLimited);
+  assert.equal(calls.length,2);
+  const settings=ref(owner,path+'/aiTasks/'+target.round+'/'+target.question+'/assessment/settings');
+  assert.equal((await get(settings)).child('parallel').val(),false);
+  const pending=await resume();
+  assert.equal(pending.unknown,0);
+  assert.deepEqual(pending.entries.map(e=>e.input.mode),['individual','class']);
+  await assert.rejects(execute(pending),GeminiRateLimited);
+  assert.equal(calls[2],calls[1]);
+  assert.notEqual(calls[0],calls[1]);
+  const summary=await resume();
+  assert.equal(summary.unknown,0);
+  assert.deepEqual(summary.entries.map(e=>e.input.mode),['class']);
+  await execute(summary);
+  assert.deepEqual(calls.slice(3),['class','class']);
+  assert.equal((await resume()).entries.length,0);
   await changePhase(owner,target.room,'ended');
 });
 

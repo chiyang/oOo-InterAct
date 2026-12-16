@@ -10,7 +10,7 @@
     "build": "ng build",
     "rules:version": "node scripts/rules-version.mjs --update",
     "pretest": "node scripts/rules-version.mjs",
-    "test": "node --import tsx --test tests/core.test.ts tests/gemini-connection.test.ts tests/drive-images.test.ts",
+    "test": "node --import tsx --test tests/core.test.ts tests/gemini-connection.test.ts tests/drive-images.test.ts tests/projection-preview.test.ts",
     "test:rules": "node --import tsx --test tests/database.test.mjs"
   },
   "dependencies": {

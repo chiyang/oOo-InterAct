@@ -11,9 +11,8 @@
     @if (analysis.available()) {
       <div class="actions">
         @if (db) {
-          <ooo-analysis-toggle [link]="analysis" [first]="firstFrame()" [disabled]="roomBusy() || busy() || !connected()" />
+          <ooo-analysis-toggle [link]="analysis" [first]="projectionFrame()" [disabled]="roomBusy() || busy() || !connected()" />
         }
-        <ooo-analysis-controls [link]="analysis" />
         @if (allowVisitorNames() && (!analysis.active() || analysis.sending())) {
           <label class="activity-check"><input type="checkbox" [ngModel]="analysis.showVisitorNames()"
             (ngModelChange)="analysis.showVisitorNames.set($event)">投影顯示匿名名稱</label>

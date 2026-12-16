@@ -1,4 +1,4 @@
-import {Component,computed,effect,ElementRef,input,signal,viewChild} from '@angular/core';
+import {Component,effect,input,signal} from '@angular/core';
 import type {Database} from 'firebase/database';
 import {watchRoomSnapshot} from './rooms';
 import {roster} from './roster';
@@ -19,31 +19,23 @@ const emptyRoster:ReturnType<typeof roster>={rows:[],hasScores:false,hasPoints:f
           <span class="column" [class.sorted]="listData.byQuiz" [attr.title]="listData.quizTitle">競答<span>積分</span></span>
         }
       </header>
-      <ol #list>
-        @for (row of visible(); track $index) {
+      <ol>
+        @for (row of listData.rows; track $index) {
           <li>
-            <span>{{ page()*size()+$index+1 }}</span><b>{{ row.name }}</b>
+            <span>{{ $index+1 }}</span><b>{{ row.name }}</b>
             @if (listData.hasScores) { <strong class="column" [class.sorted]="!listData.byQuiz">{{ row.score ?? '—' }}</strong> }
             @if (listData.hasPoints) { <strong class="column" [class.sorted]="listData.byQuiz">{{ row.points ?? '—' }}</strong> }
           </li>
         } @empty { <li>{{ error() ? '名單讀取失敗' : '等候學員加入' }}</li> }
       </ol>
-      @if (pages()>1) {
-        <div class="projection-pages">
-          <button type="button" aria-label="名單上一頁" [disabled]="page()===0" (click)="index.set(page()-1)">‹</button>
-          <small>{{ page()+1 }} / {{ pages() }}</small>
-          <button type="button" aria-label="名單下一頁" [disabled]="page()+1===pages()" (click)="index.set(page()+1)">›</button>
-        </div>
-      }
     </aside>
   `,
   styles:`
     :host{display:block;min-width:0;container-type:inline-size}
-    aside{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) 40px;gap:6px;background:var(--quiet);
+    aside{background:var(--quiet);
       padding:.75em;border-radius:12px;font-size:clamp(14px,min(1.4vw,2.6vh),25px)}
-    header,li,.projection-pages{display:flex;align-items:center;gap:.45em}
-    .projection-pages{justify-content:center}
-    header{font-weight:700;color:var(--muted)}
+    header,li{display:flex;align-items:center;gap:.45em}
+    header{position:sticky;top:0;background:var(--quiet);padding-block:.4em;font-weight:700;color:var(--muted)}
     header>span:first-child{flex:1;font-weight:500;white-space:nowrap}
     .column{flex:0 0 4.5em;text-align:right;white-space:nowrap}
     .sorted{color:var(--accent)}
@@ -67,7 +59,7 @@ const emptyRoster:ReturnType<typeof roster>={rows:[],hasScores:false,hasPoints:f
       .dual header .column span{display:none}
       .dual .column{flex-basis:3.25em}
     }
-    @media(max-width:760px){aside{font-size:12px;padding:.4em}.projection-pages button{width:28px}}
+    @media(max-width:760px){aside{font-size:12px;padding:.4em}}
   `
 })
 export class ProjectedRoster {
@@ -75,15 +67,8 @@ export class ProjectedRoster {
   readonly roomId=input.required<string>();
   readonly data=signal(emptyRoster);
   readonly error=signal(false);
-  private readonly list=viewChild.required<ElementRef<HTMLOListElement>>('list');
-  readonly size=signal(8);
-  readonly index=signal(0);
-  readonly pages=computed(()=>Math.max(1,Math.ceil(this.data().rows.length/this.size())));
-  readonly page=computed(()=>Math.min(this.pages()-1,this.index()));
-  readonly visible=computed(()=>this.data().rows.slice(this.page()*this.size(),(this.page()+1)*this.size()));
   constructor() {
     effect(cleanup=>{
-      this.index.set(0);
       cleanup(watchRoomSnapshot(this.database(),this.roomId(),room=>{
         this.error.set(false);
         this.data.set(roster(room));
@@ -91,14 +76,6 @@ export class ProjectedRoster {
         this.error.set(true);
         this.data.set(emptyRoster);
       }));
-    });
-    effect(cleanup=>{
-      const el=this.list().nativeElement;
-      const observer=new ResizeObserver(()=>{
-        this.size.set(Math.max(1,Math.floor(el.clientHeight/(parseFloat(getComputedStyle(el).fontSize)*2.35))));
-      });
-      observer.observe(el);
-      cleanup(()=>observer.disconnect());
     });
   }
 }

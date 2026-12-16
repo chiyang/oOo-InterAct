@@ -4,7 +4,7 @@ import {replaceRoomDisplay} from './activity-session';
 import {analysisPath, roomPath} from './rooms';
 import type {AnalysisSlide} from './analysis-slides';
 
-export interface AnalysisFrame { slide:AnalysisSlide; index:number; total:number }
+export interface AnalysisFrame { slide:AnalysisSlide; view:string }
 
 // An AI request awaiting authorization must not replace a newer presentation.
 export function watchDisplayChanges(db: Database, room: string, changed: () => void) {
@@ -33,7 +33,7 @@ export class AnalysisLink {
   readonly frame = signal<AnalysisFrame | null>(null);
   readonly sending = signal(false);
   readonly active = computed(() => !!this.frame());
-  readonly index = signal(0);
+  readonly viewKey = signal('');
   readonly available = signal(false);
   readonly error = signal('');
 
@@ -47,6 +47,7 @@ export class AnalysisLink {
       const slide = run && snapshot.child(run).val();
       if (this.owner && (run !== this.owner || !slide) && !this.preparing()) this.release();
       this.run = run ?? undefined;
+      this.viewKey.set(run ?? '');
       this.waiting.set(!!run && !slide);
       this.sending.set(!!slide && run === this.owner);
       if (this.encoded !== slide?.frame) {
@@ -59,7 +60,6 @@ export class AnalysisLink {
           this.error.set('無法讀取分析畫面，請重新投影。');
         }
       }
-      if (slide && run === this.owner && typeof slide.target === 'number') this.index.set(slide.target);
       this.available.set(true);
     }, () => {
       this.frame.set(null);
@@ -76,7 +76,6 @@ export class AnalysisLink {
     const disconnect = this.disconnect = onDisconnect(child(address, run));
     this.error.set('');
     this.preparing.set(true);
-    this.index.set(0);
     try {
       // The disconnect handler belongs only to this run. An old tab cannot clear a newer one.
       await disconnect.remove();
@@ -101,14 +100,6 @@ export class AnalysisLink {
     const encoded = JSON.stringify(frame);
     if (encoded === this.encoded) return;
     this.write(this.run, {frame: encoded});
-  }
-
-  turn(step: number) {
-    const frame = this.frame();
-    if (!frame || !this.run) return;
-    const target = Math.max(0, Math.min(frame.index + step, frame.total - 1));
-    if (this.sending()) this.index.set(target);
-    else this.write(this.run + '/target', target);
   }
 
   private write(path: string, value: unknown) {
@@ -145,7 +136,7 @@ export class AnalysisLink {
     this.preparing.set(false);
     this.waiting.set(false);
     this.frame.set(null);
-    this.index.set(0);
+    this.viewKey.set('');
     this.available.set(false);
     this.showVisitorNames.set(false);
     this.error.set('');

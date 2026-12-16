@@ -33,6 +33,9 @@
         },
         "v0010_85bd4bfdca5f7aaa": {
           ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid"
+        },
+        "v0011_fa1c3cb8215c1493": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid"
         }
       },
       "capabilities": {
@@ -400,6 +403,25 @@
           },
           "$other": {
             ".validate": false
+          }
+        }
+      },
+      "projectionScroll": {
+        "$room": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid",
+          ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('oOoInterAct/ownerUid').val() === auth.uid && $room.matches(/^[a-f0-9]{32}$/) && (!newData.exists() || root.child('oOoInterAct/rooms').child($room).exists())",
+          ".validate": "newData.hasChild('main') || newData.hasChild('roster')",
+          "$area": {
+            ".validate": "($area === 'main' || $area === 'roster') && newData.hasChildren(['view', 'ratio'])",
+            "view": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 256"
+            },
+            "ratio": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         }
       },
@@ -2417,10 +2439,7 @@
             "$run": {
               ".validate": "newData.parent().child('run').val() === $run && newData.hasChild('frame') && (data.exists() || data.parent().child('run').val() !== $run)",
               "frame": {
-                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100000"
-              },
-              "target": {
-                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0"
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 2000000"
               },
               "$other": {
                 ".validate": false

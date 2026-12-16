@@ -1,7 +1,7 @@
 import {ReferenceToggle,ReferenceChoices} from './reference-toggle';
 import {AnalysisLink} from './analysis-link';
-import {AnalysisControls, AnalysisToggle} from './analysis-display';
-import {analysisSlides} from './analysis-slides';
+import {AnalysisToggle} from './analysis-display';
+import {analysisSlide} from './analysis-slides';
 import {FormsModule} from '@angular/forms';
 import {TeacherAI} from './teacher-ai';
 import {QuestionAI} from './question-ai';
@@ -36,7 +36,7 @@ type Tab = keyof typeof tabs;
 @Component({
   selector: 'ooo-session-analytics',
   providers: [{provide: SCORE_STORE, useExisting: forwardRef(() => RoomReportComponent)}],
-  imports: [ReferenceToggle, AnalysisControls, AnalysisToggle, FormsModule, GoogleAuthorization, QuestionAI, PersonalResult, ScoreStatus, DrivePicture, ActivityResultsComponent, DecimalPipe, PercentPipe, RouterLink],
+  imports: [ReferenceToggle, AnalysisToggle, FormsModule, GoogleAuthorization, QuestionAI, PersonalResult, ScoreStatus, DrivePicture, ActivityResultsComponent, DecimalPipe, PercentPipe, RouterLink],
   templateUrl: './room-report-view.html',
   styleUrl: './room-report-view.css'
 })
@@ -127,39 +127,34 @@ export class RoomReportComponent {
   readonly allowFinal = computed(() => (!this.groups().length || !!this.groupId()) && lastQuiz(this.records()?.published ?? {}, this.groupId())?.quizSettings?.frequency !== 'off');
   readonly shared = computed(() => !!this.board() && !this.board()?.activityId && (this.board()?.groupId ?? '') === this.groupId() && this.board()?.cutoff === this.records()?.state.endedAt);
 
-  private readonly slides = computed(() => {
+  // Use an opaque ID so private searches and participant IDs never enter the projected data.
+  private readonly selection = computed(() => {
+    this.currentTab(); this.filter(); this.groupId(); this.questionKey(); this.personId();
+    this.search(); this.sort(); this.scoreFilter(); this.correctFilter();
+    return crypto.randomUUID();
+  });
+
+  readonly projectionFrame = computed(() => {
     const report=this.report();
-    if (!report) return [];
+    if (!report) return null;
     const tab=this.currentTab(), group=this.groups().find(([id])=>id===this.groupId());
     const byPerson=tab==='people' || tab==='heatmap';
     let scope=group?.[1] ?? filterLabels[this.filter()];
     if (byPerson && this.scoreBin()) scope+=' · '+this.scoreBin()!.label+' 分';
     if (byPerson && this.correctFilter()!==null) scope+=' · 答對 '+this.correctFilter()+' 題';
-    return analysisSlides(report,tab,scope,
+    const slide=analysisSlide(report,tab,scope,
       tab==='questions' ? this.question() : undefined,
-      byPerson ? this.visiblePeople() : [],
+      byPerson ? this.people() : [],
       tab==='people' ? this.personId() : '',
       this.allowVisitorNames() && this.analysis.showVisitorNames() ? this.records() : null);
-  });
-
-  readonly firstFrame = computed(() => {
-    const slides = this.slides();
-    return slides.length ? {slide: slides[0], index: 0, total: slides.length} : null;
+    return {slide, view:this.selection()};
   });
 
   constructor() {
     effect(()=>{
-      // A new selection starts at page one. Live changes to the counts keep the current page.
-      this.currentTab(); this.filter(); this.groupId(); this.questionKey(); this.personId();
-      this.search(); this.sort(); this.scoreFilter(); this.correctFilter(); this.currentPage();
-      this.analysis.index.set(0);
-    });
-    effect(()=>{
       if (!this.analysis.sending()) return;
-      const slides=this.slides();
-      if (!slides.length) return;
-      const index=Math.min(this.analysis.index(),slides.length-1);
-      this.analysis.show({slide:slides[index],index,total:slides.length});
+      const frame=this.projectionFrame();
+      if (frame) this.analysis.show(frame);
     });
   }
 

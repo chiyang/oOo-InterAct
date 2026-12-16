@@ -15,7 +15,7 @@ import type {DisplayOptions} from './result-display';
 import {contrastingInk, optionColor} from './option-colors';
 import {NgTemplateOutlet} from '@angular/common';
 import {DrawingPreview} from './drawing-preview';
-import {Component, computed, effect, HostListener, input, signal} from '@angular/core';
+import {Component, computed, effect, HostListener, input, signal, untracked} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {activityLabels, displayOptions, ratingMaximum, ratingUnit, type ActivityKind} from './activity-content';
 import {
@@ -337,7 +337,9 @@ export class AudienceActivityComponent {
       this.id.set(undefined);
       this.leaderboard.set(null);
       const stopId = watchCurrentActivityId(db, roomId, id => {
-        if (this.id() === id) return;
+        // A shared Firebase connection can deliver the cached ID synchronously.
+        // Reading the signal here must not make it a dependency of the effect that resets it.
+        if (untracked(this.id) === id) return;
         this.activity.set(null);
         this.reply.set(null);
         this.id.set(id);

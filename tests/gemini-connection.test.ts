@@ -5,7 +5,7 @@ import {studentGoogleProvider, teacherGoogleProvider, type ProjectSession} from 
 import {teacherGeminiIdentity} from '../src/app/gemini-access';
 import {GeminiFeedback, personalInput} from '../src/app/ai-feedback';
 import {GeminiScorer, scoreInput, InvalidScore} from '../src/app/ai-score';
-import {GeminiUnavailable, geminiModels, type GeminiAccess} from '../src/app/gemini-connection';
+import {GeminiRateLimited, GeminiUnavailable, geminiModels, type GeminiAccess} from '../src/app/gemini-connection';
 
 const model = 'models/gemini-3.5-flash-lite';
 const scoreSample = scoreInput({
@@ -197,6 +197,8 @@ test('denial, expired authorization, unavailable model, quota, network and empty
     await assert.rejects(client.score(model, scoreSample, []), (error: Error) => {
       assert(!error.message.includes('test-only-sensitive-value'));
       if (failure === 404) assert.match(error.message, /找不到所選模型/);
+      assert.equal(error instanceof GeminiRateLimited, failure === 429);
+      if (failure === 429) assert.match(error.message, /HTTP 429/);
       assert.equal(error instanceof GeminiUnavailable, failure === 503);
       if (failure === 503) assert.match(error.message, /Gemini 暫時無法回應/);
       return true;

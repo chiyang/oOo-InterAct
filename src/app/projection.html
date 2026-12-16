@@ -1,56 +1,17 @@
-<section class="panel projection-panel">
-  <div class="detail-heading">
-    <div>
-      <h1>{{ title() || '活動投影' }}</h1>
-    </div>
-    @if (state(); as current) {
-      <div class="actions projection-status">
-        <button type="button" class="roster-switch" [attr.aria-pressed]="rosterVisible()" (click)="toggleRoster()"
-          [attr.aria-label]="rosterVisible() ? '收起名單' : '顯示學員名單'" [title]="rosterVisible() ? '收起名單' : '顯示學員名單'">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 5 0 0 1 12 0v2M15 4a3 3 0 0 1 0 6M17 13q5 1 5 5v2"/>
-          </svg>
-        </button>
-        @if (analysis.frame()) {
-          <ooo-analysis-controls [link]="analysis" />
-        } @else if (!analysis.waiting() && pages()>1) {
-          <div class="projection-pages" role="group" aria-label="投影分頁">
-            @if (page() > 1 && audience()?.projectionNumber(); as number) { <span>第 {{ number }} 題</span> }
-            <button type="button" aria-label="上一頁" [disabled]="page()===1" (click)="turnPage(-1)">‹</button>
-            <span aria-live="polite">{{ page() }} / {{ pages() }}</span>
-            <button type="button" aria-label="下一頁" [disabled]="page()===pages()" (click)="turnPage(1)">›</button>
-          </div>
-        }
-        @if (current.phase !== 'ended' && context(); as room) {
-          <class-pulse-online-count [database]="room.db" [roomId]="room.roomId" screen="projection" />
-        }
-        <p class="status-pill" [class.live]="current.phase === 'active'"><span></span>{{ labels[current.phase] }}</p>
-      </div>
-    }
-  </div>
-  @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
-  @if (analysis.error()) { <p class="notice error" role="alert">{{ analysis.error() }}</p> }
-  @if (context(); as room) {
-    <div class="projection-content" [class.with-roster]="rosterVisible()">
-      @if (analysis.frame(); as frame) {
-        <ooo-analysis-display [slide]="frame.slide" />
-      } @else if (analysis.waiting()) {
-        <p class="audience-waiting" role="status">{{ state()?.phase==='active' ? '等候下一題' : '等候中' }}</p>
-      }
-      <class-pulse-audience-activity #stage [hidden]="!!analysis.frame() || analysis.waiting()" [database]="room.db" [roomId]="room.roomId"
-        [active]="state()?.phase === 'active'" [endedAt]="state()?.endedAt" [projection]="true" />
-      @if (rosterVisible()) {
-        <ooo-projected-roster [database]="room.db" [roomId]="room.roomId" />
-      }
-    </div>
-    @if (projectedQr(); as code) {
-      <dialog #qrDialog class="projected-invite" aria-label="加入房間的 QR Code" (cancel)="$event.preventDefault()">
-        <h2>{{ title() }}</h2>
-        <img [src]="code" alt="掃描 QR Code 加入房間">
-        <class-pulse-online-count [database]="room.db" [roomId]="room.roomId" screen="projection" />
-      </dialog>
-    }
-  } @else {
-    <a class="text-link back-link" routerLink="/teacher">返回活動工作台</a>
+@if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+@if (analysis.error()) { <p class="notice error" role="alert">{{ analysis.error() }}</p> }
+@if (context(); as room) {
+  @if (state(); as current) {
+    <ooo-projection-surface [database]="room.db" [roomId]="room.roomId" [title]="title()" [state]="current"
+      [analysis]="analysis" [rosterVisible]="rosterVisible()" (rosterToggle)="toggleRoster()" />
   }
-</section>
+  @if (projectedQr(); as code) {
+    <dialog #qrDialog class="projected-invite" aria-label="加入房間的 QR Code" (cancel)="$event.preventDefault()">
+      <h2>{{ title() }}</h2>
+      <img [src]="code" alt="掃描 QR Code 加入房間">
+      <class-pulse-online-count [database]="room.db" [roomId]="room.roomId" screen="projection" />
+    </dialog>
+  }
+} @else {
+  <a class="text-link back-link" routerLink="/teacher">返回活動工作台</a>
+}

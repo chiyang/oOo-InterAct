@@ -31,7 +31,7 @@
       <summary>進階設定與送出內容</summary>
       <label>補充指示（選填）<textarea rows="2" maxlength="2000" [ngModel]="extra()" (ngModelChange)="extra.set($event)"></textarea></label>
       @if (personal() || source().ai?.scoring) {
-        <label class="activity-check"><input type="checkbox" [ngModel]="parallel()" (ngModelChange)="parallel.set($event)">同時處理兩份回答</label>
+        <small>每次送出一份，儲存結果後間隔 1 秒再送下一份。</small>
       }
       <button class="button secondary" type="button" [disabled]="!selected()" (click)="prepare()">預覽送出內容</button>
       @if (preview(); as plan) {

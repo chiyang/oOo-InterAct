@@ -1,0 +1,54 @@
+<section class="panel projection-panel" [class.preview-panel]="embedded()" [attr.aria-label]="embedded() ? '投影預覽' : '活動投影'">
+  <div class="detail-heading" [attr.inert]="qr() ? '' : null">
+    <div>
+      @if (embedded()) { <strong class="preview-title">投影預覽 · {{ title() }}</strong> }
+      @else { <h1>{{ title() || '活動投影' }}</h1> }
+    </div>
+    @if (state(); as current) {
+      <div class="actions projection-status">
+        <button type="button" class="roster-switch" [attr.aria-pressed]="rosterVisible()" (click)="rosterToggle.emit()"
+          [attr.aria-label]="rosterVisible() ? '收起名單' : '顯示學員名單'" [title]="rosterVisible() ? '收起名單' : '顯示學員名單'">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 5 0 0 1 12 0v2M15 4a3 3 0 0 1 0 6M17 13q5 1 5 5v2"/>
+          </svg>
+        </button>
+        @if (awayFromTop()) {
+          <button type="button" class="button subtle scroll-home" (click)="backToTop()">回到頂端</button>
+        }
+        @if (current.phase !== 'ended') {
+          <class-pulse-online-count [database]="database()" [roomId]="roomId()" screen="projection" />
+        }
+        <p class="status-pill" [class.live]="current.phase === 'active'"><span></span>{{ labels[current.phase] }}</p>
+      </div>
+    }
+  </div>
+  @if (scrollError()) {
+    <p class="notice error" role="alert">無法同步捲動。請確認連線及 Firebase 資料庫規則是否已更新。</p>
+  }
+  <div class="projection-content" [class.with-roster]="rosterVisible()" [attr.inert]="qr() ? '' : null">
+    <div #viewport class="projection-scroll" tabindex="0" role="region" aria-label="投影內容"
+      (scroll)="awayFromTop.set(viewport.scrollTop > 10)">
+      <div #content class="projection-body">
+        @if (analysis().frame(); as frame) {
+          <ooo-analysis-display [slide]="frame.slide" />
+        } @else if (analysis().waiting()) {
+          <p class="audience-waiting" role="status">{{ state().phase==='active' ? '等候下一題' : '等候中' }}</p>
+        }
+        <class-pulse-audience-activity [hidden]="analysis().active() || analysis().waiting()" [database]="database()" [roomId]="roomId()"
+          [active]="state().phase === 'active'" [endedAt]="state().endedAt" [projection]="true" />
+      </div>
+    </div>
+    @if (rosterVisible()) {
+      <div #rosterBox class="projection-scroll projection-roster" tabindex="0" role="region" aria-label="捲動學員名單">
+        <ooo-projected-roster #roster [database]="database()" [roomId]="roomId()" />
+      </div>
+    }
+  </div>
+  @if (qr()) {
+    <div class="preview-qr">
+      <strong>{{ title() }}</strong>
+      <img [src]="qr()" alt="掃描 QR Code 加入房間">
+      <class-pulse-online-count [database]="database()" [roomId]="roomId()" screen="projection" />
+    </div>
+  }
+</section>

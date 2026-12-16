@@ -75,9 +75,10 @@
 }
 <div class="current-activity" [style.display]="aiAnswer() || replay() || gallery() ? 'none' : 'contents'">
 @if (visibleLeaderboard(); as board) {
+  @let cumulative = !!board.activityId && !board.groupFinal;
   <section class="speed-leaderboard" aria-labelledby="speed-leaderboard-title">
     <div class="ranking-heading">
-      <h2 id="speed-leaderboard-title">{{ board.groupTitle ? board.groupTitle + ' · ' : '' }}{{ board.activityId && !board.groupFinal ? '競答累積排名' : '競答最終排名' }}</h2>
+      <h2 id="speed-leaderboard-title">{{ board.groupTitle ? board.groupTitle + ' · ' : '' }}{{ cumulative ? '競答累積排名' : '競答最終排名' }}</h2>
       <p class="muted">已計入 {{ board.rounds }} 題競答</p>
     </div>
     @let display = ranking();
@@ -103,7 +104,7 @@
           <thead><tr><th scope="col">名次</th><th scope="col">顯示名稱</th><th scope="col">總分</th></tr></thead>
           <tbody>
             @for (entry of display.rows; track $index) {
-              <tr><td>{{ entry.rank }} @if (entry.change) { <small>{{ entry.change > 0 ? '↑' : '↓' }}{{ entry.change > 0 ? entry.change : -entry.change }}</small> }</td><th scope="row">{{ entry.label }}</th><td>{{ entry.score }} @if (entry.streak && entry.streak > 1) { <small>（連對 {{ entry.streak }} 題）</small> }</td></tr>
+              <tr><td>{{ entry.rank }} @if (cumulative && entry.change) { <small>{{ entry.change > 0 ? '↑' : '↓' }}{{ entry.change > 0 ? entry.change : -entry.change }}</small> }</td><th scope="row">{{ entry.label }}</th><td>{{ entry.score }} @if (entry.streak && entry.streak > 1) { <small>（連對 {{ entry.streak }} 題）</small> }</td></tr>
             }
           </tbody>
         </table>

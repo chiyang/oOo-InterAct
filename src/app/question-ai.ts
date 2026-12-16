@@ -98,7 +98,6 @@ export class QuestionAI {
   readonly busy = signal(false);
   readonly preview = signal<FeedbackPlan|null>(null);
   readonly extra = signal('');
-  readonly parallel = signal(true);
   readonly estimate = computed(()=>{
     const entries=this.preview()?.entries ?? [];
     return entries.reduce((n,row)=>n+estimateFeedback(row.input,this.extra()).total,0);
@@ -152,7 +151,6 @@ export class QuestionAI {
     this.whole.set(q.ai?.classFeedback ?? !q.ai?.individualFeedback);
     this.personal.set(!!q.ai?.individualFeedback);
     this.instructions.set(q.notes?.instructions ?? '');
-    this.parallel.set(true);
     this.loading.set(true);
     dialog.showModal();
     try {
@@ -161,7 +159,6 @@ export class QuestionAI {
       this.whole.set(!!saved.classFeedback);
       this.personal.set(!!saved.individualFeedback);
       this.instructions.set(saved.instructions ?? '');
-      this.parallel.set(saved.parallel!==false);
       if (this.models.some(m=>m.name===saved.model)) this.model.set(saved.model);
     } catch (e) { if (version===this.version) this.fail(e); }
     finally { if (version===this.version) this.loading.set(false); }
@@ -241,7 +238,7 @@ export class QuestionAI {
     }
     this.preview.set(null);
     this.dialog.close();
-    await this.ai.start({plan,model:this.model(),extra:this.extra(),parallel:this.parallel(),
+    await this.ai.start({plan,model:this.model(),extra:this.extra(),
       withResults:true,publish:this.live() && action==='resume',
       presentPast:!this.live() && action==='resume'});
 

@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import {roster} from '../src/app/roster';
 import {projectedRanking} from '../src/app/speed-leaderboard';
 import {quizReportRow, quizReports} from '../src/app/quiz-report';
-import {analysisSlides} from '../src/app/analysis-slides';
+import {followScroll, type ScrollPosition} from '../src/app/projection-scroll';
+import {analysisSlide} from '../src/app/analysis-slides';
 import {deleteApp} from 'firebase/app';
 import {
   activityKindFor, activityLabels, cleanQuestion, copySetDrafts, displayOptions, optionKeys, publicQuestion,
@@ -1332,10 +1333,10 @@ test('personal quiz reports include skipped rounds and all ranks, independently 
   assert.equal(cards.get('a')?.score,1475);
 });
 
-test('analysis slides follow the selected question, paginate and omit teacher and learner data',()=>{
+test('analysis projects all filtered rows together and omits private teacher and learner data',()=>{
   const question=cleanQuestion({kind:'short',seconds:0,prompt:'第幾天',correct:'秘密正解',points:3,notes:{instructions:'秘密指示'}});
   const free=cleanQuestion({kind:'essay',seconds:0,prompt:'說明原因'});
-  const members=Array.from({length:9},(_,i)=>({uid:'private-'+i,label:'姓名'+i,joinedAt:1}));
+  const members=Array.from({length:33},(_,i)=>({uid:'private-'+i,label:'姓名'+i,joinedAt:1}));
   const report=roomReport({
     state:{phase:'active'},members,
     drafts:{q:{order:0,question},e:{order:1,question:free}},
@@ -1344,22 +1345,98 @@ test('analysis slides follow the selected question, paginate and omit teacher an
     replies:{q:{'private-0':{value:'["秘密正解"]',receivedAt:1000}},
       e:{'private-0':{value:'["秘密回覆"]',receivedAt:3000}}}
   });
-  const pages=(tab:Parameters<typeof analysisSlides>[1], selected='')=>
-    analysisSlides(report,tab,'全部活動',report.questions[1],report.participants,selected);
-  const labeled=(mode:'visitor'|'google')=>JSON.stringify(analysisSlides(report,'heatmap','全部活動',undefined,
+  const projection=(tab:Parameters<typeof analysisSlide>[1], selected='')=>
+    analysisSlide(report,tab,'全部活動',report.questions[1],report.participants,selected);
+  const labeled=(mode:'visitor'|'google')=>JSON.stringify(analysisSlide(report,'heatmap','全部活動',undefined,
     report.participants,'',{room:{mode},members:[{...members[0],label:'冬瓜',displayCode:'private-code'},
       {...members[1],label:'email@test.com'},{...members[2],label:'訪客 '+members[2].uid.slice(-6)}]}));
   assert.match(labeled('visitor'),/冬瓜（學員 1）/);
   assert.doesNotMatch(labeled('visitor'),/private-|@|訪客 |秘密|姓名/);
   assert.doesNotMatch(labeled('google'),/冬瓜|private-|@|訪客 |秘密|姓名/);
-  assert.match(pages('questions')[0].title,/Q2 · 說明原因/);
-  assert.deepEqual(pages('heatmap').map(p=>p.panels[0].bars.length),[7,2]);
-  assert.deepEqual(pages('heatmap')[0].panels[0].columns,['Q1','Q2']);
-  assert.equal(pages('people','private-0')[0].panels[0].bars.length,1);
-  assert.equal(pages('people','private-0')[0].panels[0].bars[0].value,'100 分');
-  assert.equal(pages('overview').flatMap(page=>page.panels).find(p=>p.title==='各題得分人數')?.bars[0].value,'1 人');
-  assert.equal(pages('overview')[0].panels[0].bars.length,2);
-  assert.doesNotMatch(JSON.stringify([pages('overview'),pages('questions'),pages('people','private-0'),pages('heatmap')]),/姓名|秘密|private-/);
+  assert.match(projection('questions').title,/Q2 · 說明原因/);
+  assert.equal(projection('heatmap').panels[0].bars.length,members.length);
+  assert.deepEqual(projection('heatmap').panels[0].columns,['Q1','Q2']);
+  assert.equal(projection('people','private-0').panels[0].bars.length,1);
+  assert.equal(projection('people','private-0').panels[0].bars[0].value,'100 分');
+  assert.equal(projection('overview').panels.find(p=>p.title==='各題得分人數')?.bars[0].value,'1 人');
+  assert.equal(projection('overview').panels[0].bars.length,2);
+  assert.doesNotMatch(JSON.stringify([projection('overview'),projection('questions'),projection('people','private-0'),projection('heatmap')]),/姓名|秘密|private-/);
+});
+
+test('preview and projectors sync once after 300 ms of idle time without echoing or carrying scroll into another view',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const resize=new Set<()=>void>();
+  const original=globalThis.ResizeObserver;
+  globalThis.ResizeObserver=class {
+    constructor(private apply:()=>void) {}
+    observe(){ resize.add(this.apply); }
+    unobserve(){}
+    disconnect(){ resize.delete(this.apply); }
+  } as unknown as typeof ResizeObserver;
+  t.after(()=>{
+    if (original) globalThis.ResizeObserver=original;
+    else Reflect.deleteProperty(globalThis,'ResizeObserver');
+  });
+  const listeners=new Set<(value:ScrollPosition|null)=>void>();
+  const writes:ScrollPosition[]=[];
+  function attach(height:number, view='q1') {
+    const box=Object.assign(new EventTarget(),{scrollTop:0,scrollHeight:height,clientHeight:100});
+    const element=box as unknown as HTMLElement;
+    const stop=followScroll(element,element,view,read=>{
+      listeners.add(read);
+      read(writes.at(-1) ?? null);
+      return ()=>listeners.delete(read);
+    },value=>{
+      writes.push(value);
+      for (const read of listeners) read(value);
+    });
+    const move=(top:number)=>{
+      box.scrollTop=top;
+      box.dispatchEvent(new Event('scroll'));
+    };
+    return {box,move,stop};
+  }
+  const desk=attach(1100), a=attach(600), b=attach(100);
+  for (let top=10; top<=700; top+=10) {
+    desk.move(top);
+    t.mock.timers.tick(50);
+  }
+  desk.move(750);
+  t.mock.timers.tick(299);
+  assert.equal(writes.length,0);
+  assert.equal(a.box.scrollTop,0);
+  t.mock.timers.tick(1);
+  assert.deepEqual(writes,[{view:'q1',ratio:.75}]);
+  assert.equal(a.box.scrollTop,375);
+  b.box.scrollHeight=900;
+  for (const apply of resize) apply();
+  assert.equal(b.box.scrollTop,600);
+  a.move(375);
+  b.move(600);
+  t.mock.timers.tick(300);
+  assert.equal(writes.length,1);
+  const late=attach(300), next=attach(900,'q2');
+  assert.equal(late.box.scrollTop,150);
+  assert.equal(next.box.scrollTop,0);
+  b.move(500);
+  t.mock.timers.tick(250);
+  b.move(400);
+  t.mock.timers.tick(299);
+  assert.equal(writes.length,1);
+  assert.equal(desk.box.scrollTop,750);
+  t.mock.timers.tick(1);
+  assert.equal(desk.box.scrollTop,500);
+  assert.equal(a.box.scrollTop,250);
+  assert.equal(next.box.scrollTop,0);
+  desk.move(0);
+  t.mock.timers.tick(300);
+  assert.equal(late.box.scrollTop,0);
+  desk.move(800);
+  for (const surface of [desk,a,b,late,next]) surface.stop();
+  t.mock.timers.tick(300);
+  assert.equal(writes.length,3);
+  assert.equal(resize.size,0);
+  assert.equal(listeners.size,0);
 });
 
 test('runtime feedback choices keep grading and teaching layers without modifying the source',()=>{

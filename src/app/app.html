@@ -2,11 +2,11 @@
 <header class="masthead">
   <div class="navigation site-width">
     <a class="brand" [routerLink]="roomMember() ? null : '/'" [attr.role]="roomMember() ? 'img' : null"
-      [attr.aria-label]="roomMember() ? 'oOo InterAct' : 'oOo InterAct 首頁'">
+      [attr.aria-label]="roomMember() ? 'The oOo InterAct Project' : 'The oOo InterAct Project 首頁'">
       <span class="brand-mark" aria-hidden="true">
         <span class="connection-mark"><span></span></span>
       </span>
-      <span class="brand-text" lang="en">oOo <strong>InterAct</strong></span>
+      <span class="brand-text" lang="en">The oOo <strong>InterAct</strong> Project</span>
     </a>
     <div class="navigation-actions">
       <nav aria-label="主選單">
@@ -35,5 +35,9 @@
 </header>
 <main class="site-width main-content" id="main-content" tabindex="-1"><router-outlet /></main>
 <footer class="footer site-width">
-  <span lang="en">oOo InterAct</span>
+  <span lang="en">© 2026 The oOo InterAct Project.</span>
+  <span class="footer-program">
+    <img src="iih-logo.svg" width="32" height="32" alt="">
+    智慧醫療跨領域學士學位學程
+  </span>
 </footer>

@@ -20,6 +20,9 @@ export class GeminiError extends Error {}
 export class GoogleGrantExpired extends GeminiError {}
 export class GoogleScopeMissing extends GeminiError {}
 export class GoogleAccountMismatch extends GeminiError {}
+export class GeminiRateLimited extends GeminiError {
+  constructor() { super('Gemini 已達用量限制（HTTP 429），請稍後再試。'); }
+}
 export class GeminiUnavailable extends GeminiError {
   constructor() { super('Gemini 暫時無法回應（HTTP 503），請稍後再試。'); }
 }
@@ -28,6 +31,7 @@ const api = 'https://generativelanguage.googleapis.com/v1beta';
 const permission = 'serviceusage.services.use';
 
 function failedRequest(stage: RequestStage, status: number, reason?: string): GeminiError {
+  if (status === 429 && generating(stage)) return new GeminiRateLimited();
   if (status === 503 && generating(stage)) return new GeminiUnavailable();
   let message = '請檢查網路和瀏覽器的跨來源限制。';
   if (status === 401) message = 'Google 授權已失效，請重新授權。';

@@ -6,7 +6,7 @@ import {scoreMedia} from './ai-score-media';
 import type {DriveSession} from './drive';
 import {runFeedback, type FeedbackRequest} from './feedback-tasks';
 import {errorText, isPermissionDenied, type ProjectSession} from './firebase';
-import {GeminiUnavailable, geminiModels} from './gemini-connection';
+import {GeminiRateLimited, GeminiUnavailable, geminiModels} from './gemini-connection';
 import {TeacherGoogle} from './teacher-google';
 
 // Lives on the owning page, independent of the selected room, dialog and current question.
@@ -99,14 +99,14 @@ export class TeacherAI {
         if (current()) this.status.set(task.stopped ? 'AI 回答已取消' : 'AI 回答完成');
         return;
       }
-      const {parallel,plan}=request;
+      const {plan}=request;
       const media = scoreMedia(async link=>{
         if (!current() || !user.email || user.email !== this.drive.account) throw new Error('請確認房主與 Drive 授權。');
         try { return await this.drive.readImage(link,controller.signal); }
         catch { throw new Error('無法讀取題目圖片，請確認 Drive 連線及原圖存取權。'); }
         finally { this.driveChanged(this.drive.account); }
       });
-      const control = {media,parallel,model,current:access.current,cancelled:()=>task.stopped};
+      const control = {media,model,current:access.current,cancelled:()=>task.stopped};
       const progress = (done:number,total:number,taskId:string)=>{
         if (!current()) return;
         this.counts.set({done,total,taskId});
@@ -123,8 +123,8 @@ export class TeacherAI {
           else this.error.set(isPermissionDenied(reason) ? 'AI 回答未完成，請確認已更新 Firebase 規則。' : errorText(reason));
           return;
         }
-        this.error.set(reason instanceof GeminiUnavailable
-          ? stage(this.counts()?.done ?? 0)+'暫停。Gemini 暫時無法回應（503），請稍後按「繼續點評」。'
+        this.error.set(reason instanceof GeminiRateLimited || reason instanceof GeminiUnavailable
+          ? stage(this.counts()?.done ?? 0)+'暫停。'+reason.message+'按「繼續點評」會補做這一份和其餘未完成項目。'
           : label+'已停止，已儲存的結果會保留。'+
             (isPermissionDenied(reason) ? '請確認收題版本及新版 Firebase 規則。' : errorText(reason)));
       }

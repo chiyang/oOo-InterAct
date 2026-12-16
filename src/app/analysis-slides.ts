@@ -50,8 +50,8 @@ function questionPanels(q:ReportQuestion):Panel[] {
 
 // Only the owner-selected visitor labels may replace the default chart aliases.
 // Neither the teacher's room snapshot nor any answer cell is sent to another tab.
-export function analysisSlides(report:SessionReport, tab:AnalysisTab, scope:string, question:ReportQuestion|undefined,
-  people:Person[], selected:string, names?:{room:Pick<RoomInfo,'mode'>; members:DisplayMember[]}|null):AnalysisSlide[] {
+export function analysisSlide(report:SessionReport, tab:AnalysisTab, scope:string, question:ReportQuestion|undefined,
+  people:Person[], selected:string, names?:{room:Pick<RoomInfo,'mode'>; members:DisplayMember[]}|null):AnalysisSlide {
   const panels:Panel[]=[];
   const metrics=[
     metric('全班已作答',report.participating+' / '+report.members+' 人'),
@@ -121,16 +121,5 @@ export function analysisSlides(report:SessionReport, tab:AnalysisTab, scope:stri
     )});
     if (report.gradedCount) panels.push({title:'答對題數分布',bars:report.distribution.filter(b=>b.count).map(b=>count(b.correct+' 題',b.count,report.members))});
   }
-  const slides:AnalysisSlide[]=[];
-  // Keep related panels side by side and split long lists at the same row.
-  const limit=7;
-  for(let i=0;i<panels.length;i+=2) {
-    const pair=panels.slice(i,i+2);
-    const length=Math.max(1,...pair.map(p=>p.bars.length));
-    for(let j=0;j<length;j+=limit) {
-      const page=pair.filter(p=>j===0 || j<p.bars.length).map(p=>({...p,bars:p.bars.slice(j,j+limit)}));
-      slides.push({title,scope,metrics,panels:page});
-    }
-  }
-  return slides.length ? slides : [{title,scope,metrics,panels:[]}];
+  return {title,scope,metrics,panels};
 }

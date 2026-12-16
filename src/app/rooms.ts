@@ -4,6 +4,7 @@ import type {User} from 'firebase/auth';
 import {bankPath, copySetDrafts, type RoomDrafts} from './activity-content';
 import type {ActivityResponses, PublishedActivities, Replay, TeacherGrades} from './activity-session';
 import {databaseRoot} from './config';
+import {isPermissionDenied} from './firebase';
 import {
   get,
   increment,
@@ -80,6 +81,7 @@ export interface SheetArchive {
 }
 
 export const roomPath = (id: string) => databaseRoot + '/rooms/' + id;
+export const projectionScrollPath = (room: string) => databaseRoot + '/projectionScroll/' + room;
 export const analysisPath = (room: string) => roomPath(room) + '/analysisProjection';
 export async function clearAnalysisChanges(db: Database, room: string) {
   const path = analysisPath(room);
@@ -175,8 +177,15 @@ export async function deleteRoom(db: Database, id: string): Promise<void> {
     throw new Error('找不到這個房間的邀請資料。請在 Firebase 核對場次資料。');
   }
   const deletedPath = deletedRoomPath(id);
+  // Projects using earlier rules have no scroll state and reject writes to this path.
+  const scroll = projectionScrollPath(id);
+  const clearScroll = await get(ref(db, scroll)).then(() => ({[scroll]: null}), error => {
+    if (isPermissionDenied(error)) return {};
+    throw error;
+  });
   try {
     await update(ref(db), {
+      ...clearScroll,
       [roomPath(id)]: null,
       [indexPath(id)]: null,
       [invitePath(token)]: null,

@@ -7,7 +7,7 @@ import {get, ref, set, update, type Database} from 'firebase/database';
 import {type Question, type RoomDraft} from './activity-content';
 import {validScore} from './score-precision';
 import {responseVersions, scoreChart, scoreDistribution} from './score-distribution';
-import {GeminiUnavailable} from './gemini-connection';
+import {GeminiRateLimited, GeminiUnavailable} from './gemini-connection';
 import {activityQuestions, questionWithLiveOptions, gradePath, presentActivityResult, refreshPublishedScores, repliesToQuestion, summarizeReplies, type PublishedActivity, type ActivityResponses} from './activity-session';
 import {parseWordEdits} from './format-summary';
 import {checkAvailable, runQueue, taskPath, type QueueControl, type ScoreTarget} from './ai-queue';
@@ -59,7 +59,6 @@ export interface FeedbackRequest {
   plan:FeedbackPlan;
   model:string;
   extra:string;
-  parallel:boolean;
   withResults?:boolean;
   publish?:boolean;
   presentPast?:boolean;
@@ -194,7 +193,7 @@ export function editResponses(entry:FeedbackEntry,text:string) {
   entry.edited = true;
 }
 
-export interface FeedbackRunner extends QueueControl {
+export interface FeedbackRunner extends Omit<QueueControl,'parallel'> {
   media(input: FeedbackInput): Promise<ScoreImage[]>;
   generate(input:FeedbackInput,images:ScoreImage[]):Promise<FeedbackResult>;
 }
@@ -216,7 +215,8 @@ export async function runFeedback(db:Database, request:FeedbackRequest, runner:F
     task,model,...(extra.trim() ? {extra:extra.trim()} : {}),...(e.receivedAt ? {receivedAt:e.receivedAt} : {}),
     ...(e.edited ? {editedResponses:e.input.responses} : {}),...(e.input.mode==='individual' ? {withScore:!!e.input.maximum} : {})
   });
-  await runQueue(db,target,mode,entries,{...runner,remaining:plan.remaining},async (entry,{id,ready,live})=>{
+  let sent = false;
+  await runQueue(db,target,mode,entries,{...runner,parallel:false,remaining:plan.remaining},async (entry,{id,ready,live})=>{
     const {key,receivedAt,prior} = entry;
     let input=entry.input;
     const dest = feedbackAddress(target,input.mode,key);
@@ -248,6 +248,9 @@ export async function runFeedback(db:Database, request:FeedbackRequest, runner:F
     if (images.reduce((n,i)=>n+i.data.length,0) + entry.estimate.total*3 > 19000000) {
       throw new Error('圖片與文字總量過大，請縮減內容。');
     }
+    // The previous result is durable. Wait before claiming the next dispatch,
+    // including the transition from personal feedback to the class summary.
+    if (sent) await new Promise(resolve=>setTimeout(resolve,1000));
     if (!await ready()) return false;
     const record = stamp(entry,id);
     await update(ref(db),{
@@ -258,11 +261,12 @@ export async function runFeedback(db:Database, request:FeedbackRequest, runner:F
     if (runner.cancelled()) return false;
     let result: FeedbackResult;
     try {
+      sent = true;
       result = await runner.generate(input,images);
     } catch (e) {
-      if (e instanceof GeminiUnavailable) {
+      if (e instanceof GeminiRateLimited || e instanceof GeminiUnavailable) {
         live();
-        // A definite 503 can be resumed. Timeouts and disconnects keep the
+        // Explicit 429/503 responses can resume. Timeouts and disconnects keep the
         // sending marker until the teacher explicitly retries an unknown result.
         const pending:Record<string,unknown> = {};
         if (!gradeOnly) pending[dest]={...record,state:'pending',rev:rev+1};
@@ -302,7 +306,8 @@ export async function runFeedback(db:Database, request:FeedbackRequest, runner:F
   },async task=>{
     if (combined && plan.choices) {
       await set(ref(db,taskPath(target,'assessment')+'/settings'), {
-        ...plan.choices, id:task, closedAt:target.closedAt, model, parallel:request.parallel
+        // Existing database rules require this flag even for serial dispatch.
+        ...plan.choices, id:task, closedAt:target.closedAt, model, parallel:false
       });
     }
     // Switch the display only on an explicit start, never on a progress or completion event.
