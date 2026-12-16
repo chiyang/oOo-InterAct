@@ -98,6 +98,14 @@ nav { display: flex; gap: 6px; }
 nav a { text-decoration: none; font-weight: 650; color: var(--muted); padding: 10px 13px; border-radius: 8px; font-size: .92rem; white-space: nowrap; }
 nav a:hover, nav a.nav-current { background: var(--tint); color: var(--accent); }
 .navigation-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.github-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  font-weight: 650; white-space: nowrap; text-decoration: none;
+}
+.github-link img { width: 18px; height: auto; }
+.navigation-actions nav { align-items: center; }
+.navigation-actions nav .github-link { width: 40px; height: 40px; padding: 0; border-radius: 50%; }
+.navigation-actions .github-link img { width: 22px; }
 .theme-picker { position: relative; flex: none; }
 .theme-picker summary, .theme-options button {
   width: 40px; height: 40px; display: grid; place-items: center; padding: 0; cursor: pointer;
@@ -137,6 +145,12 @@ p, li { line-height: 1.65; }
 .hero .lead, .hero-tagline { font-size: clamp(.8rem, 2vw, 1rem); line-height: 1.4; }
 .hero .lead { margin-top: 7px; color: var(--hero-copy); }
 .hero-tagline { margin-top: 4px; color: var(--highlight); font-weight: 650; }
+.hero .github-link {
+  margin-top: 16px; padding: 8px 12px; min-height: 38px; font-size: .875rem;
+  border: 1px solid #ffffff80; border-radius: 9px; background: #ffffff0d;
+}
+.hero .github-link:hover { background: #ffffff21; border-color: var(--paper); }
+.hero .github-link:focus-visible { outline-color: var(--highlight); }
 .hero-connection {
   --open-x: 18%;
   --on-x: 50%;
@@ -664,6 +678,8 @@ class-pulse-online-count:empty { display: none; }
   .workspace-room-actions { flex-basis: 100%; margin-inline-start: 0; }
   .workspace-heading .workspace-room-actions .button { flex: 1 1 auto; min-height: 44px; }
   .hero { grid-template-columns: minmax(0, 1fr) minmax(70px, 31%); padding: 16px; border-radius: 16px; }
+  .hero .github-link { gap: 5px; padding-inline: 8px; font-size: .8rem; margin-top: 12px; }
+  .hero .github-link img { width: 16px; }
 }
 @media (max-width: 450px) {
   .panel, .join-panel, .teacher-card { padding: 15px; }

@@ -1,6 +1,7 @@
 import {DOCUMENT} from '@angular/common';
 import {Component, HostListener, inject, signal} from '@angular/core';
 import {RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
+import {GithubLink} from './github-link';
 import {studentMembership} from './student-membership';
 
 const themes = [
@@ -13,7 +14,7 @@ const themeStorageKey = 'classpulse.theme.v1';
 
 @Component({
   selector: 'class-pulse-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, GithubLink],
   templateUrl: './app.html'
 })
 export class AppComponent {

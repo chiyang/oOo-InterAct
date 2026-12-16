@@ -6,7 +6,7 @@
       <span class="brand-mark" aria-hidden="true">
         <span class="connection-mark"><span></span></span>
       </span>
-      <span class="brand-text" lang="en">The oOo <strong>InterAct</strong> Project</span>
+      <span class="brand-text" lang="en">The <strong>oOo</strong> InterAct Project</span>
     </a>
     <div class="navigation-actions">
       <nav aria-label="主選單">
@@ -15,6 +15,7 @@
         } @else {
           <a routerLink="/" routerLinkActive="nav-current" [routerLinkActiveOptions]="{exact: true}">加入房間</a>
           <a routerLink="/teacher" routerLinkActive="nav-current">活動工作台</a>
+          <a oooGithub="header"></a>
         }
       </nav>
       <details #themePicker class="theme-picker" (keydown.escape)="themePicker.open = false; themeTrigger.focus()">

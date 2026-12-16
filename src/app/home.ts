@@ -2,10 +2,11 @@ import {Component, inject, signal} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {Router, RouterLink} from '@angular/router';
 import {readRoomKey} from './config';
+import {GithubLink} from './github-link';
 
 @Component({
   selector: 'class-pulse-home',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, GithubLink],
   templateUrl: './home.html'
 })
 export class HomeComponent {
