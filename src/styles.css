@@ -657,10 +657,13 @@ class-pulse-online-count:empty { display: none; }
 .student-panel > :is(.notice, .muted, .lead, .button, form), .student-panel .audience-waiting { margin-top: 10px; }
 .student-panel :is(.speed-leaderboard, .audience-activity) { margin-top: 10px; padding-top: 10px; }
 .footer { border-top: 1px solid var(--line); color: var(--muted); padding-block: 19px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .82rem; }
-.footer-credit { white-space: nowrap; }
+.footer-credit { display: inline-block; text-wrap: balance; }
+.footer-credit::before { content: "· "; }
 .footer-program { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 @media (max-width: 740px) {
   .site-width { width: calc(100% - 32px); }
+  .footer-credit { display: block; margin-top: 4px; }
+  .footer-credit::before { content: none; }
   .main-content { padding-block: 14px 26px; }
   .navigation { min-height: 56px; }
   .brand { font-size: 17px; gap: 7px; }
@@ -668,6 +671,8 @@ class-pulse-online-count:empty { display: none; }
   .landing-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
+  .footer { flex-direction: column; text-align: center; gap: 6px; }
+  .footer-program { margin-inline-start: 0; }
   .brand-mark { width: 30px; height: 30px; border-radius: 8px; }
   .brand-text { display: none; }
   .navigation { gap: 5px; }
