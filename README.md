@@ -28,3 +28,9 @@ oOo InterAct 適用於課堂、演講與工作坊等活動。學員用手機提�
 
 - [本機開發、測試與部署](docs/development.md) · [開發進度](INTERACT_TODO.md) · [專案規劃](CLASS_PULSE_PLAN.md) · [題型與 AI 點評設計](QUESTION_AI_PLAN.md)
 - 形象海報　[社群分享版 PNG](docs/assets/poster.png) · [A3 印刷版 PDF](docs/assets/poster-a3.pdf)
+
+## 授權
+
+本專案原始碼採用 [MIT License](LICENSE)。
+
+© 2026 The oOo InterAct Project

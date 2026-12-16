@@ -19,7 +19,8 @@
             "allowedCommonJsDependencies": ["qrcode", "plotly.js-basic-dist-min"],
             "assets": [
               {"glob": "**/*", "input": "public"},
-              {"glob": "database.rules.json", "input": ".", "output": "."}
+              {"glob": "database.rules.json", "input": ".", "output": "."},
+              {"glob": "LICENSE", "input": ".", "output": "."}
             ],
             "styles": ["src/styles.css"]
           },
