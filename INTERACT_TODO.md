@@ -63,4 +63,4 @@
 - Live Quiz 含 Speed Challenge、累積排名、自動換題及[學員個人競答成績單](src/app/my-quiz-reports.ts)。
 - Session Analytics 含逐題與個人分析、熱圖、匯出、[跨裝置分析投影](src/app/analysis-link.ts)。
 - **D7**　[工作台內嵌預覽](src/app/projection-surface.html)與獨立投影共用畫面。題目、評語、作品、分析和名單連續向下排列，主內容與名單分別[同步捲動](src/app/projection-scroll.ts)。每區停止捲動 300 毫秒後才寫入一次最後位置，切換內容或關閉預覽會取消該區尚未送出的更新。
-- Gemini 全班點評、個人評語、AI 評分、教師改分與指定提問的 AI 回答。實際操作見[使用說明](README.md)。
+- Gemini 全班點評、個人評語、AI 評分、教師改分與指定提問的 AI 回答。實際操作見[AI 點評與評分](docs/ai.md)。

@@ -31,7 +31,7 @@ oOo InterAct 是部署在 **GitHub Pages 的公開 Angular ＋ TypeScript 靜態
 
 ### 3.1 教師一次性設定
 
-1. 以自己的 Google 帳號登入 Google Cloud Console，建立或選用專案。依[工作台設定指南](README.md#活動工作台一次性設定)在同一專案啟用 **Google Drive API**、**Google Sheets API**、**Gemini API** 和 **Cloud Resource Manager API**。Firebase 公開金鑰排除 Gemini API。OAuth 同意畫面若使用測試模式，將教師帳號列為測試使用者。[啟用 Google Workspace API](https://developers.google.com/workspace/guides/enable-apis)
+1. 以自己的 Google 帳號登入 Google Cloud Console，建立或選用專案。依[工作台設定指南](docs/setup.md)在同一專案啟用 **Google Drive API**、**Google Sheets API**、**Gemini API** 和 **Cloud Resource Manager API**。Firebase 公開金鑰排除 Gemini API。OAuth 同意畫面若使用測試模式，將教師帳號列為測試使用者。[啟用 Google Workspace API](https://developers.google.com/workspace/guides/enable-apis)
 2. 將 Firebase 加到教師自己的 Google Cloud 專案，註冊 Firebase Web App，啟用 Google 登入與訪客所需的匿名驗證，建立 RTDB，並設定 Firebase 授權網域。教師依工作台的設定指南貼上 Firebase Web App 公開設定。[Firebase Web App 設定](https://firebase.google.com/docs/web/setup)
 3. 教師先用 Google 帳號登入自己專案的 Firebase Authentication。在 Firebase Console 確認該帳號的 UID，將 UID 綁定到專案受保護的房主管理設定，再部署開房及參與所需的安全規則。建議提供逐步設定頁與連線檢查，協助教師辨識缺少的設定。
 4. 教師用自己的 Gmail 在網站登入，同時申請 Drive 檔案、Google Cloud 唯讀與 Gemini 權限。網站依該 Firebase 專案已綁定的房主 UID 允許開房。授權失效時，教師可在工作台一次補授權。
@@ -75,7 +75,7 @@ Firebase Authentication 管理各專案的登入身分與 UID。教師登入使�
 - **繪圖**　作答畫布為 1200 × 810。只擷取透明筆跡有內容的範圍，Base64 筆跡與其原位置一併保留。底圖獨立顯示，不重複存入學員答案。清除或擦除全部筆跡視為未作答。
 - **作答時間與重開**　單題或表單可限時，表單共用一個時限。學生可以修改本次開放期間送出的答案，時限到或停止作答後鎖定。重新開放同一輪時，保留已鎖定的答案，允許未作答的人或空白欄位補答，限時重新倒數。重新發布建立新輪次，所有參與者都可重新作答。
 - **答案、評分與彙整**　學生提交內容以活動與參與者為鍵，用規則限制寫入自己的答案。房主瀏覽器可讀取私有答案、計算分數及統計，再發布核准的公開部分。需要房主瀏覽器執行的結算可在教師重連後完成。
-- **結果公開**　教師可切換統計、正解與參考答案，也可展示選定回答。限時競答支援自動公布、排名及個人成績單。詳見[顯示設定](README.md#顯示設定)。
+- **結果公開**　教師可切換統計、正解與參考答案，也可展示選定回答。限時競答支援自動公布、排名及個人成績單。詳見[顯示設定](docs/results.md#顯示設定)。
 - **活動模組**　投票、測驗、簽到、提問、出題、文字雲及程式碼作答已實作。AI 點評見第 10.7 節。學員分組待開發，協作白板與程式碼執行環境待評估。專案內的助教／共同授課權限，以及由教師授權的 Google Classroom 名單匯入，可作為後續選項。[Google Classroom 名單 API](https://developers.google.com/workspace/classroom/reference/rest/v1/courses.students/list)
 
 ## 6. 技術架構與資料分工
@@ -239,7 +239,7 @@ Firebase Authentication 管理各專案的登入身分與 UID。教師登入使�
 
 #### 第一階段　驗證教師身分、生成與免費額度
 
-**本機實作進度**　[教師登入與授權](README.md#教師登入與授權)自動核對帳號與專案用量權限。登入不產生內容，教師在收題後由題目啟動 AI 點評。正式驗收使用測試房間與虛構資料。
+**本機實作進度**　[教師登入與授權](docs/setup.md#教師登入與授權)自動核對帳號與專案用量權限。登入不產生內容，教師在收題後由題目啟動 AI 點評。正式驗收使用測試房間與虛構資料。
 
 | 驗證項目 | 證據與狀態 |
 | --- | --- |
@@ -302,7 +302,7 @@ Firebase Authentication 管理各專案的登入身分與 UID。教師登入使�
 
 **題目指示與給分**　支援點評的題型可選填題目 Instructions。新題整合為 AI 評分，通過驗證就登記並保留手動改分。舊題若設定教師確認，沿用原規則。繪圖題須使用可讀圖模型，證據不足時交由教師判讀。
 
-**回答展示**　教師在目前題目或表單收題後，可依序選取 1 至 7 份回答，預覽後投影，另行決定是否同步至學員手機。選中的回答已有個人評語時預設勾選「顯示 AI 評語」。預設不署名，可選擇顯示學員名稱，匿名者使用顯示名稱。投影與手機可同步收起名稱。已有成績時預設顯示分數，可在預覽時取消。不附帳號、教師指示或評分依據。教師可隨時停止同步或撤下展示。此功能可獨立於 AI 使用，操作及支援題型見 [使用說明](README.md#展示選定的學員回答)。
+**回答展示**　教師在目前題目或表單收題後，可依序選取 1 至 7 份回答，預覽後投影，另行決定是否同步至學員手機。選中的回答已有個人評語時預設勾選「顯示 AI 評語」。預設不署名，可選擇顯示學員名稱，匿名者使用顯示名稱。投影與手機可同步收起名稱。已有成績時預設顯示分數，可在預覽時取消。不附帳號、教師指示或評分依據。教師可隨時停止同步或撤下展示。此功能可獨立於 AI 使用，操作及支援題型見 [使用說明](docs/results.md#展示選定的學員回答)。
 
 ## 11. 待決事項
 
